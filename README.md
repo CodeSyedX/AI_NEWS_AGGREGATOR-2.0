@@ -82,34 +82,135 @@ To achieve this architecture, the entire application layer was rebuilt into clea
 ## 🛠️ Deep-Dive System Flow Topology
 
 ```text
-[ Live Internet Data APIs ] 
-         │
-         ▼
- ┌───────────────┐        Is Duplicate Hash?
- │  Run Scrapers │ ─────────────────────────────────┐
- └───────────────┐                                  │ Yes
-         │ No                                       ▼
-         ▼                                  ┌──────────────┐
- ┌───────────────────────────┐              │  Skip Entity │
- │ Transact to PostgreSQL DB │              └──────────────┘
- └───────────────────────────┘
-         │
-         ▼
- ┌───────────────────────────┐
- │ gemini-embedding-2 Vector │
- ├───────────────────────────┤
- │ ChromaDB Indexing & Query │
- └───────────────────────────┘
-         │
-         ▼
- ┌───────────────────────────┐
- │ Gemini-3.5-Flash Inference│ ◄── [Exclusion Logs Passed from Relational DB]
- └───────────────────────────┘
-         │
-         ▼
- ┌───────────────────────────┐
- │ Local Secured SMTP Server │ ───► [User Personal Inbox Delivery]
- └───────────────────────────┘
+==================================================================================================
+                        PREPWISE INTEL ENGINE: END-TO-END TELEMETRY MAP
+==================================================================================================
+
+  [ USER LAYER ]                   [ INGESTION ENGINE ]                 [ TRANSACTIONAL FILTER ]
+  Streamlit Frontend Input        Live Scrapers / API Hooks             PostgreSQL Relational DB
+ ┌───────────────────────┐        ┌────────────────────────┐            ┌──────────────────────┐
+ │ • Target Career Track │        │ • NewsAPI (Tech News)  │            │                      │
+ │ • Recipient Email     │        │ • JSearch API (Jobs)   │            │  Historical Logs     │
+ │ • SMTP App Password   │        │ • Raw Web Parsers      │            │  & Sent Digests      │
+ └───────────┬───────────┘        └───────────┬────────────┘            └──────────┬───────────┘
+             │                                │                                    │
+             │ (Pass Profile)                 │ (Fetch 168h Lookback)              │
+             ▼                                ▼                                    │
+ ┌───────────────────────┐        ┌────────────────────────┐                       │
+ │  app_interface.py     │───────►│  app/runner.py          │                       │
+ │  Initializes Context  │        │  Gathers Raw Payloads  │                       │
+ └───────────────────────┘        └───────────┬────────────┘                       │
+                                              │                                    │
+                                              │ [Array of Dict Raw Entries]        │
+                                              ▼                                    │
+                                  ┌────────────────────────┐                       │
+                                  │  app/daily_runner.py   │                       │
+                                  │  Master Pipeline Loop  │                       │
+                                  └───────────┬────────────┘                       │
+                                              │                                    │
+                           ┌──────────────────┴──────────────────┐                 │
+                           ▼                                     ▼                 │
+                 [ TECHNICAL ARTICLES ]                 [ LIVE JOB OPENINGS ]      │
+                           │                                     │                 │
+                           ▼                                     ▼                 │
+                 ┌───────────────────┐                 ┌───────────────────┐       │
+                 │   Check Data      │                 │  repo.is_job_duplicate()  │
+                 │   Availability    │                 │  Queries DB URL Hash  │◄──┘
+                 └─────────┬─────────┘                 └─────────┬─────────┘
+                           │                                     │
+                 ┌─────────┴─────────┐                 ┌─────────┴─────────┐
+                 │ Data Present?     │                 │ Unique Job Entry? │
+                 └─────┬─────────┬───┘                 └─────┬─────────┬───┘
+                    Yes│       No│                        Yes│       No│
+                       ▼         ▼                           ▼         ▼
+        ┌──────────────┐ ┌───────────────┐     ┌─────────────┐ ┌───────────────┐
+        │ Use Scraped  │ │ Inject Safety │     │ Save to DB  │ │ Skip Duplicate│
+        │ News Entries │ │ Mock Dict     │     │ Postgres    │ │ Entry Pass    │
+        └──────┬───────┘ └───────┬───────┘     └──────┬──────┘ └───────────────┘
+               │                 │                    │
+               └────────┬────────┘                    │ [Clean Deduplicated String]
+                        │                             ▼
+                        │ [Formatted JSON Arrays]  ┌───────────────────────────┐
+                        ▼                          │ Build Plain Text Block    │
+           ┌───────────────────────────┐           │ (raw_jobs_text)           │
+           │  app/services/rag_service │           └─────────────┬─────────────┘
+           └────────────┬──────────────┘                         │
+                        │                                        │
+                        ▼                                        │
+           ┌───────────────────────────┐                         │
+           │  GeminiEmbeddingBridge    │                         │
+           │  POST Request via HTTP    │                         │
+           └────────────┬──────────────┘                         │
+                        │                                        │
+                        ▼ [1536-Dimensional Spatial Vectors]     │
+           ┌───────────────────────────┐                         │
+           │  Local ChromaDB Index     │                         │
+           │  Stores & Refreshes Text  │                         │
+           └────────────┬──────────────┘                         │
+                        │                                        │
+                        ▼ (Run Query: target_field matching)     │
+           ┌───────────────────────────┐                         │
+           │  Semantic Context Filter  │                         │
+           │  Extract Top 5 Proximities│                         │
+           └────────────┬──────────────┘                         │
+                        │                                        │
+                        ▼ [semantically_relevant_news String]    │
+           ┌───────────────────────────┐                         │
+           │ Fallback Capacity Check   │                         │
+           │ (Ensures Content Length)  │                         │
+           └────────────┬──────────────┘                         │
+                        │                                        │
+                        ▼ [Clean Filtered News Matrix]           │
+           ┌───────────────────────────┐                         │
+           │  Build Combined Context   │                         │
+           │  Appends Exclusion Clause │◄────────────────────────┼──────────────────────────┐
+           └────────────┬──────────────┘                         │                          │
+                        │                                        │                          │
+                        ▼ [enriched_news_context String]         │                          │
+           ┌───────────────────────────┐                         │                          │
+           │   app/agent/digest_agent  │◄────────────────────────┘                          │
+           │   Instantiates Inference  │                                                    │
+           └────────────┬──────────────┘                                                    │
+                        │                                                                   │
+                        ▼                                                                   │
+ ┌────────────────────────────────────────────────────────────────────────┐                 │
+ │ GEMINI-3.5-FLASH INFRASTRUCTURE ENGINE                                 │                 │
+ ├────────────────────────────────────────────────────────────────────────┤                 │
+ │  Input Tokens Configured:  [ enriched_news_context + raw_jobs_text ]   │                 │
+ │  Output Rules Constraint:  [ max_output_tokens=1048 ]                  │                 │
+ │  Performance Tuning parameters:                                        │                 │
+ │  • thinking_config = {"thinking_budget": 0} -> Drops thought_signature │                 │
+ │  • temperature = 0.7                         -> Assures Exactness      │                 │
+ └──────────────────┬─────────────────────────────────────────────────────┘                 │
+                    │                                                                       │
+                    ▼ [Structured Plain Text Markdown Output]                               │
+ ┌────────────────────────────────────────────────────────────────────────┐                 │
+ │ Relational DB Cache Extraction                                         │                 │
+ │ repo.create_tutorial_resource() -> Inserts items into Tutorial Table   │                 │
+ └──────────────────┬─────────────────────────────────────────────────────┘                 │
+                    │                                                                       │
+                    ▼                                                                       │
+ ┌────────────────────────────────────────────────────────────────────────┐                 │
+ │  app/services/process_email.py                                         │                 │
+ │  Assembles Layout Template Structure & Encrypts SMTP Socket Connection │                 │
+ └──────────────────┬─────────────────────────────────────────────────────┘                 │
+                    │                                                                       │
+                    ▼                                                                       │
+           ┌───────────────────────────┐                                                    │
+           │ Email Delivery Dispatch?  │                                                    │
+           └─────┬───────────────┬─────┘                                                    │
+              Yes│             No│                                                          │
+                 ▼               ▼                                                          │
+ ┌────────────────────────┐  ┌───────────────────────┐                                      │
+ │  repo.log_generated    │  │ Log Pipeline Terminal │                                      │
+ │  _digest()             │  │ Error Stack Trace     │                                      │
+ └───────────────┬────────┘  └───────────────────────┘                                      │
+                 │                                                                          │
+                 ▼ (Appends to PostgreSQL generated_digest_logs table)                      │
+ ┌────────────────────────────────────────────────────────────────────────┐                 │
+ │  🏁 PIPELINE TERMINATION: Terminal prints SUCCESS metrics & durations   │─────────────────┘
+ └────────────────────────────────────────────────────────────────────────┘
+==================================================================================================
 ## 📂 Project Structure
 
 ```text
