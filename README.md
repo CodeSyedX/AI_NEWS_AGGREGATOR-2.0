@@ -110,105 +110,59 @@ To achieve this architecture, the entire application layer was rebuilt into clea
  ┌───────────────────────────┐
  │ Local Secured SMTP Server │ ───► [User Personal Inbox Delivery]
  └───────────────────────────┘
-
-AI_NEWS_AGGREGATOR/
-│
-├── agents/             # Modular LLM Prompt Structuring and Output Enforcement Classes
-├── database/           # PostgreSQL Model Formats, Migrations, and Context Repositories
-├── embeddings/         # Custom HTTP GeminiEmbeddingBridge Class Implementation
-├── scraper/            # Distributed Ingestion Web Scraper Tasks
-├── services/           # Underlying Logic Classes (ChromaDB RAG, Email Distribution)
-├── assets/             # Graphic Layout Visuals and Telemetry Screen Injections
-├── app_interface.py    # Master Graphical Streamlit Interface Setup Script
-├── main.py             # Linear Back-end Process Validation Execution Script
-├── requirements.txt    # Application Dependency Component Manifest File
-├── .env.example        # Reference Template for Environmental Variable Injection
-└── README.md           # Core Architectural System Specification Documentation File
---
-
-# 🛠 Tech Stack
-
-## AI
-
-- Gemini 3.5 Flash
-- Gemini Embedding API
-- RAG
-
-## Backend
-
-- Python
-- SQLAlchemy
-
-## Database
-
-- PostgreSQL
-- ChromaDB
-
-## UI
-
-- Streamlit
-
-## Email
-
-- SMTP
-
-## Libraries
-
-- BeautifulSoup
-- Requests
-- Feedparser
-- python-dotenv
-
----
-
-##📂 Folder Structure
+## 📂 Project Structure
 
 ```text
 AI_NEWS_AGGREGATOR/
 │
-├── agents/
-├── database/
-├── embeddings/
-├── scraper/
-├── services/
-├── assets/
-├── app_interface.py
-├── main.py
-├── requirements.txt
-├── .env.example
-└── README.md
+├── agents/              # Modular LLM prompt engineering and AI agent logic
+├── database/            # PostgreSQL models, database configuration, and repositories
+├── embeddings/          # Custom Gemini Embedding Bridge implementation
+├── scraper/             # Web scraping modules for news and job data ingestion
+├── services/            # Business logic (RAG pipeline, email delivery, utilities)
+├── assets/              # Screenshots, diagrams, and README images
+├── app_interface.py     # Streamlit dashboard and user interface
+├── main.py              # Main backend pipeline execution script
+├── requirements.txt     # Python project dependencies
+├── .env.example         # Example environment variables configuration
+└── README.md            # Project documentation
 ```
 
+---
 ---
 
 # ⚙ Installation
 
-## Clone
+## 1. Clone the Repository
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/<your-username>/AI_NEWS_AGGREGATOR.git
 cd AI_NEWS_AGGREGATOR
 ```
 
-## Virtual Environment
+> **Note:** Replace `<your-username>` with your actual GitHub username.
+
+## 2. Create a Virtual Environment
 
 ```bash
 python -m venv .venv
 ```
 
-Windows
+## 3. Activate the Virtual Environment
+
+### Windows (Command Prompt)
 
 ```bash
 .venv\Scripts\activate
 ```
 
-Linux / macOS
+### Linux / macOS
 
 ```bash
 source .venv/bin/activate
 ```
 
-## Install Dependencies
+## 4. Install Dependencies
 
 ```bash
 pip install -r requirements.txt
@@ -216,7 +170,9 @@ pip install -r requirements.txt
 
 ---
 
-# 🗄 Database Setup
+# 🗄️ Database Setup
+
+Create a PostgreSQL database for the application.
 
 ```sql
 CREATE DATABASE ai_news_aggregator;
@@ -226,39 +182,45 @@ CREATE DATABASE ai_news_aggregator;
 
 # 🔐 Environment Variables
 
-Create a `.env`
+Create a `.env` file in the project's root directory and add the following configuration:
 
 ```ini
-GEMINI_API_KEY=your_key
+# Gemini API Configuration
+GEMINI_API_KEY=your_gemini_api_key
 
-DATABASE_URL=postgresql://postgres:password@localhost:5432/ai_news_aggregator
+# PostgreSQL Database
+DATABASE_URL=postgresql://postgres:your_password@localhost:5432/ai_news_aggregator
 
+# Email Configuration
 EMAIL_USER=your_email@gmail.com
-
-EMAIL_PASSWORD=16_character_google_app_password
+EMAIL_PASSWORD=your_16_character_google_app_password
 ```
 
-> Use a Gmail App Password instead of your Google account password.
+> **⚠️ Security Note**
+>
+> Never use your regular Gmail password. Generate a **16-character App Password** from your Google Account after enabling **2-Step Verification**.
 
 ---
 
-# ▶ Running the Project
+# ▶️ Running the Project
 
-Backend
+## Run the Backend Pipeline
 
 ```bash
 python main.py
 ```
 
-Dashboard
+## Launch the Streamlit Dashboard
 
 ```bash
 streamlit run app_interface.py
 ```
 
-Open:
+Once the server starts, open your browser and navigate to:
 
+```text
 http://localhost:8501
+```
 
 ---
 
