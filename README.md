@@ -1,0 +1,280 @@
+# 🪐 Prepwise Intel Engine: Autonomous Hybrid-RAG Multi-Agent Pipeline
+
+![Python](https://img.shields.io/badge/Python-3.11-blue)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
+![ChromaDB](https://img.shields.io/badge/Vector%20DB-ChromaDB-success)
+![Gemini](https://img.shields.io/badge/LLM-Gemini%203.5%20Flash-orange)
+![Streamlit](https://img.shields.io/badge/UI-Streamlit-red)
+![License](https://img.shields.io/badge/License-MIT-green)
+
+An enterprise-grade, hybrid cloud-local intelligence pipeline that orchestrates distributed web ingestion hooks, strict transactional deduplication matrices, semantic vector-space mappings, and localized multi-agent inference nodes to synthesize and deliver hyper-personalized engineering roadmaps and real-time job market telemetry straight to a user's inbox.
+
+---
+
+# 📑 Table of Contents
+
+- [🚀 Architecture Core Features](#-architecture-core-features)
+- [📸 System Telemetry Showcase](#-system-telemetry-showcase)
+- [📖 The Engineering Journey: Evolution & Paradigms](#-the-engineering-journey-evolution--paradigms)
+- [🛠️ Deep-Dive System Flow Topology](#️-deep-dive-system-flow-topology)
+- [🏗️ Enterprise Tech Stack Components](#️-enterprise-tech-stack-components)
+- [📂 Monolithic Directory Architecture](#-monolithic-directory-architecture)
+- [⚙️ Deterministic Installation Blueprint](#️-deterministic-installation-blueprint)
+- [🗄️ Relational Database Instantiation](#️-relational-database-instantiation)
+- [🔐 Secure Environmental Profiles](#-secure-environmental-profiles)
+- [▶️ Operational Pipeline Execution](#-operational-pipeline-execution)
+- [📈 Roadmap Scaling & Future Parity](#-roadmap-scaling--future-parity)
+- [📄 Governance & Licensing](#-governance--licensing)
+
+---
+
+# 🚀 Architecture Core Features
+
+* **Autonomous Semantic Aggregation:** Automated background hooks capturing continuous real-time machine learning updates and structural job vectors.
+* **Transactional Hygiene Matrix:** Active PostgreSQL hash-deduplication filters protecting downstream storage layers from indexing repetitive web elements.
+* **Decoupled Vector Embeddings:** Integrated `GeminiEmbeddingBridge` routing textual payloads cleanly to `gemini-embedding-2` to construct local ChromaDB collections.
+* **Dynamic Content RAG Matrix:** Semantic vector proximity searches executing spatial coordinate matching to mathematically filter relevant pipeline data.
+* **Deterministic Agent Generation:** A highly constrained `DigestAgent` utilizing zero-thinking token configuration parameters to guarantee stable, un-clipped markdown dispatches.
+* **Telemetry Monitoring Interface:** A decoupled frontend UI mapped via Streamlit providing real-time vertical progress nodes of the core execution cycle.
+* **Secure Downstream Distribution:** Asynchronous SMTP integration packaging AI markdown structures straight into native email client responsive views.
+
+---
+
+## 📸 System Telemetry Showcase
+
+### 1. Live System Pipeline Blueprint UI
+The interactive Streamlit interface provides an end-to-end telemetry map of the data parsing pipeline, eliminating standard command-line opacity.
+![Live System Pipeline Blueprint](assets/dashboard_ui.png)
+
+### 2. Synthesized Email Output
+The production dashboard delivered via secured SMTP server infrastructure, containing dynamically extracted upskill roadmaps, breakthrough tech metrics, and contextual job openings.
+![Dispatched Email Analytics Dashboard](assets/email_output.png)
+
+---
+
+## 📖 The Engineering Journey: Evolution & Paradigms
+
+### A. What It Was Originally
+The initial blueprint of this application was envisioned as a localized, linear Python data script. It was designed to run raw scrapers sequentially, gather high-level news descriptions, and pass the entire unformatted dump directly to a remote Large Language Model (LLM) prompt layer to compile a summary email.
+
+### B. What It Lacked (The Engineering Problem)
+During baseline iteration passes, several critical production flaws were discovered:
+* **Contextual Redundancy:** Without structural history filters, the system repeatedly fetched and suggested the exact same tools day after day.
+* **Token Inefficiency:** Passing un-indexed, raw textual masses directly to the LLM caused severe context window clutter, inflating API consumption costs and degrading the granularity of generation results.
+* **Architecture Mismatches:** Legacy standalone text embedding calls returned `404 NOT_FOUND` routing errors on modern API versions due to endpoint deprecations.
+* **Response Clipping:** Enabling native reasoning token budgets (`thought_signature`) on background automated execution tasks caused email parsers to encounter non-text payloads, leading to empty or truncated outputs.
+
+### C. How We Wished to Change It
+The core vision pivoted from a brittle background script to a decoupled, multi-tier data pipeline governed by two distinct database engines:
+* A **Relational Database Management System (RDBMS)** to handle absolute transactional deduplication, logging consistency, and state history tracking.
+* An **Unstructured Vector Space Matrix** to handle mathematical semantic queries, keeping the input context contextually lean and cost-effective.
+* A **Real-Time Visualization UI** to replace terminal execution logs, allowing non-technical end-users to securely provision parameters on demand.
+
+### D. What We Did & How We Did It
+To achieve this architecture, the entire application layer was rebuilt into clear, modular separation of concerns:
+* **Relational Persistence Layer (PostgreSQL):** Configured a relational schema instance mapped through SQLAlchemy. It transactionally hashes incoming job URLs and article payloads, preventing redundant database writes and enforcing structural lookback filters.
+* **Semantic Retrieval-Augmented Generation (ChromaDB & RAG Matrix):** Implemented an open-source vector store running a custom `GeminiEmbeddingBridge`. This module captures inputs, routes them cleanly via HTTP POST to the modern `gemini-embedding-2` endpoint, maps text chunks into high-dimensional vector coordinates, and isolates contextual text matching using spatial vector distances.
+* **Agentic Synthesis Core (Gemini-3.5-Flash):** Deployed a custom `DigestAgent` configured with an explicit output boundary (`max_output_tokens=1048`) and a zeroed reasoning budget (`"thinking_budget": 0`) to enforce rapid, stable, plain markdown returns easily read by standard SMTP delivery logic.
+* **System Control Tower Frontend (Streamlit):** Developed a unified frontend dashboard utilizing dynamic state status objects, enabling real-time progression monitoring across the five sequential pipeline stages.
+
+---
+
+## 🛠️ Deep-Dive System Flow Topology
+
+```text
+[ Live Internet Data APIs ] 
+         │
+         ▼
+ ┌───────────────┐        Is Duplicate Hash?
+ │  Run Scrapers │ ─────────────────────────────────┐
+ └───────────────┐                                  │ Yes
+         │ No                                       ▼
+         ▼                                  ┌──────────────┐
+ ┌───────────────────────────┐              │  Skip Entity │
+ │ Transact to PostgreSQL DB │              └──────────────┘
+ └───────────────────────────┘
+         │
+         ▼
+ ┌───────────────────────────┐
+ │ gemini-embedding-2 Vector │
+ ├───────────────────────────┤
+ │ ChromaDB Indexing & Query │
+ └───────────────────────────┘
+         │
+         ▼
+ ┌───────────────────────────┐
+ │ Gemini-3.5-Flash Inference│ ◄── [Exclusion Logs Passed from Relational DB]
+ └───────────────────────────┘
+         │
+         ▼
+ ┌───────────────────────────┐
+ │ Local Secured SMTP Server │ ───► [User Personal Inbox Delivery]
+ └───────────────────────────┘
+
+AI_NEWS_AGGREGATOR/
+│
+├── agents/             # Modular LLM Prompt Structuring and Output Enforcement Classes
+├── database/           # PostgreSQL Model Formats, Migrations, and Context Repositories
+├── embeddings/         # Custom HTTP GeminiEmbeddingBridge Class Implementation
+├── scraper/            # Distributed Ingestion Web Scraper Tasks
+├── services/           # Underlying Logic Classes (ChromaDB RAG, Email Distribution)
+├── assets/             # Graphic Layout Visuals and Telemetry Screen Injections
+├── app_interface.py    # Master Graphical Streamlit Interface Setup Script
+├── main.py             # Linear Back-end Process Validation Execution Script
+├── requirements.txt    # Application Dependency Component Manifest File
+├── .env.example        # Reference Template for Environmental Variable Injection
+└── README.md           # Core Architectural System Specification Documentation File
+--
+
+# 🛠 Tech Stack
+
+## AI
+
+- Gemini 3.5 Flash
+- Gemini Embedding API
+- RAG
+
+## Backend
+
+- Python
+- SQLAlchemy
+
+## Database
+
+- PostgreSQL
+- ChromaDB
+
+## UI
+
+- Streamlit
+
+## Email
+
+- SMTP
+
+## Libraries
+
+- BeautifulSoup
+- Requests
+- Feedparser
+- python-dotenv
+
+---
+
+##📂 Folder Structure
+
+```text
+AI_NEWS_AGGREGATOR/
+│
+├── agents/
+├── database/
+├── embeddings/
+├── scraper/
+├── services/
+├── assets/
+├── app_interface.py
+├── main.py
+├── requirements.txt
+├── .env.example
+└── README.md
+```
+
+---
+
+# ⚙ Installation
+
+## Clone
+
+```bash
+git clone <repository-url>
+cd AI_NEWS_AGGREGATOR
+```
+
+## Virtual Environment
+
+```bash
+python -m venv .venv
+```
+
+Windows
+
+```bash
+.venv\Scripts\activate
+```
+
+Linux / macOS
+
+```bash
+source .venv/bin/activate
+```
+
+## Install Dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+---
+
+# 🗄 Database Setup
+
+```sql
+CREATE DATABASE ai_news_aggregator;
+```
+
+---
+
+# 🔐 Environment Variables
+
+Create a `.env`
+
+```ini
+GEMINI_API_KEY=your_key
+
+DATABASE_URL=postgresql://postgres:password@localhost:5432/ai_news_aggregator
+
+EMAIL_USER=your_email@gmail.com
+
+EMAIL_PASSWORD=16_character_google_app_password
+```
+
+> Use a Gmail App Password instead of your Google account password.
+
+---
+
+# ▶ Running the Project
+
+Backend
+
+```bash
+python main.py
+```
+
+Dashboard
+
+```bash
+streamlit run app_interface.py
+```
+
+Open:
+
+http://localhost:8501
+
+---
+
+# 🚀 Future Improvements
+
+- LangGraph orchestration
+- Docker support
+- Kubernetes deployment
+- Cloud PostgreSQL
+- Pinecone support
+- OAuth authentication
+- Scheduled daily digests
+- CI/CD
+
+---
+
+# 📄 License
+
+This repository is intended for educational and portfolio purposes.
