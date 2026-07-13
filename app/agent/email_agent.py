@@ -21,57 +21,76 @@ class CareerDashboardResponse(BaseModel):
     field: str
     
     def to_html(self) -> str:
-        """
-        Converts the career dashboard markdown into premium CSS-styled layout cards.
-        """
-        # Convert the markdown string from the agent into standard HTML elements
-        body_html = markdown.markdown(self.dashboard_markdown)
+        # Convert markdown payload into clean HTML structures dynamically
+        content_html = markdown.markdown(self.dashboard_markdown)
+        current_date = datetime.now().strftime('%A, %B %d, %Y')
         
-        # Inject custom CSS layout structures for the 3 distinct cards
-        html_template = f"""
-        <html>
-          <head>
-            <style>
-              body {{
-                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-                color: #333333;
-                line-height: 1.6;
-                max-width: 600px;
-                margin: 0 auto;
-                padding: 20px;
-              }}
-              h1 {{ color: #2C3E50; font-size: 22px; margin-bottom: 25px; border-bottom: 2px solid #ECF0F1; padding-bottom: 10px; }}
-              h2 {{ font-size: 16px; margin-top: 20px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }}
-              ul {{ padding-left: 20px; margin-top: 5px; }}
-              li {{ margin-bottom: 8px; }}
-              .intro-text {{ font-size: 15px; color: #555555; margin-bottom: 25px; }}
-              
-              /* 3-Item Distinct Card Structures */
-              h2:nth-of-type(1) {{ color: #8E44AD; }} /* Skill Purple */
-              h2:nth-of-type(1) + ul, h2:nth-of-type(1) + p {{ 
-                border-left: 4px solid #9B59B6; padding: 15px; margin-bottom: 25px; background-color: #FDFEFE; border-radius: 0 4px 4px 0;
-              }}
-              
-              h2:nth-of-type(2) {{ color: #2980B9; }} /* Innovation Blue */
-              h2:nth-of-type(2) + ul, h2:nth-of-type(2) + p {{ 
-                border-left: 4px solid #4A90E2; padding: 15px; margin-bottom: 25px; background-color: #FDFEFE; border-radius: 0 4px 4px 0;
-              }}
-              
-              h2:nth-of-type(3) {{ color: #27AE60; }} /* Job Green */
-              h2:nth-of-type(3) + ul, h2:nth-of-type(3) + p {{ 
-                border-left: 4px solid #2ECC71; padding: 15px; margin-bottom: 25px; background-color: #FDFEFE; border-radius: 0 4px 4px 0;
-              }}
-            </style>
-          </head>
-          <body>
-            <p><strong>{self.introduction.greeting}</strong></p>
-            <p class="intro-text">{self.introduction.introduction}</p>
-            <hr style="border: 0; border-top: 1px solid #ECF0F1; margin: 20px 0;" />
-            {body_html}
-          </body>
-        </html>
-        """
-        return html_template
+        return f"""<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <title>Prepwise Daily Post</title>
+</head>
+<body style="margin: 0; padding: 40px 20px; background-color: #E8DCC4; font-family: 'Georgia', 'Times New Roman', serif; color: #1C1A17;">
+
+    <!-- CENTRAL NEWSPAPER SHEET CONTAINER -->
+    <table align="center" border="0" cellpadding="0" cellspacing="0" width="700" style="background-color: #F4EAD4; border: 4px double #1C1A17; padding: 25px 20px; box-shadow: 0px 10px 25px rgba(0,0,0,0.15);">
+        <tr>
+            <td>
+                
+                <!-- HEADER SECTOR -->
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="text-align: center; border-bottom: 2px solid #1C1A17; padding-bottom: 12px;">
+                    <tr>
+                        <td>
+                            <h2 style="font-size: 44px; font-weight: 900; letter-spacing: 2px; margin: 0 0 5px 0; color: #1C1A17; font-family: 'Georgia', serif;">THE PREPWISE DAILY</h2>
+                            <h3 style="font-size: 12px; font-weight: normal; letter-spacing: 4px; margin: 0 0 15px 0; color: #3A352F;">AUTONOMOUS TECH INGESTION & CAREER DISPATCH</h3>
+                            
+                            <!-- HEADLINE BOX SUBTITLE -->
+                            <div style="border: 2px solid #1C1A17; padding: 6px 15px; display: inline-block; background-color: #EADCB9;">
+                                <strong style="font-size: 11px; letter-spacing: 1px; text-transform: uppercase;">Engineered Exclusively for: {self.field}</strong>
+                            </div>
+                        </td>
+                    </tr>
+                </table>
+
+                <!-- METADATA BORDER FRAME -->
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-top: 1px solid #1C1A17; border-bottom: 4px double #1C1A17; margin-top: 5px; margin-bottom: 25px; padding: 6px 0; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #3A352F; text-align: center;">
+                    <tr>
+                        <td width="33%" align="left">Est. 2026</td>
+                        <td width="34%" align="center">{current_date.upper()}</td>
+                        <td width="33%" align="right">PRICE: 0d (OPEN SOURCE)</td>
+                    </tr>
+                </table>
+
+                <!-- GREETING SECTION -->
+                <div style="margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px dashed #1C1A17;">
+                    <p style="font-size: 14px; font-weight: bold; margin: 0 0 5px 0;">{self.introduction.greeting}</p>
+                    <p style="font-size: 13px; font-style: italic; margin: 0; color: #3A352F; line-height: 1.4;">{self.introduction.introduction}</p>
+                </div>
+
+                <!-- MASTER MAIN HEADLINE -->
+                <h1 style="text-align: center; font-size: 30px; font-weight: 900; text-transform: uppercase; margin: 0 0 25px 0; border-bottom: 1px dashed #1C1A17; padding-bottom: 15px; letter-spacing: -0.5px; line-height: 1.15; color: #1C1A17;">
+                    AI AGENT COMPILES LATEST UPGRADE VECTOR METRICS!
+                </h1>
+
+                <!-- PARSED DYNAMIC MATRIX CONTENT -->
+                <div style="font-size: 13px; line-height: 1.6; color: #2B2722; text-align: justify;">
+                    {content_html}
+                </div>
+
+                <!-- BOTTOM FOOTER ACCENT -->
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-top: 1px dashed #1C1A17; margin-top: 30px; padding-top: 12px; font-size: 10px; text-align: center; color: #5C554D; text-transform: uppercase; letter-spacing: 1px;">
+                    <tr>
+                        <td>End of Autonomous Pipeline Transmission • Authenticated via Local PostgreSQL Instance</td>
+                    </tr>
+                </table>
+
+            </td>
+        </tr>
+    </table>
+
+</body>
+</html>"""
 
 
 EMAIL_PROMPT = """You are an expert technical career writer.

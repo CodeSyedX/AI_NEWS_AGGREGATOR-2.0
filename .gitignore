@@ -1,7 +1,12 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
+# Local cache and runtime history logs
+history.json
 
+# Local exploration scripts
+test_*.py
+verify_*.py
 # C extensions
 *.so
 
