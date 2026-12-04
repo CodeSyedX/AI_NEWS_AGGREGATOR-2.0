@@ -12,8 +12,8 @@ REQUIRED_VARS = [
     "GEMINI_API_KEY",
     "NEWS_API_KEY",
     "RAPIDAPI_KEY",
-    "EMAIL_USER",
-    "EMAIL_PASSWORD",
+    "RESEND_API_KEY",
+    "DIGEST_TO_EMAIL",
 ]
 
 print("=" * 60)

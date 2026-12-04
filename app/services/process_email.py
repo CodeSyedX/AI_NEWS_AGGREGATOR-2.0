@@ -1,15 +1,14 @@
 import os
-import smtplib
 from datetime import datetime
 from pathlib import Path
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 
 import markdown
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
+
+from app.services.email_sender import send_html_email
 
 # 🟢 FORCE ABSOLUTE PATH RESOLUTION TO ROOT PROJECT DIRECTORY
 # This explicitly climbs out of app/services/ back to the root level workspace folder
@@ -169,56 +168,24 @@ class EmailAgent:
 def send_digest_email(dashboard_content: str, field: str = "AI/ML Engineer",
                       recipient_email: str | None = None, recipient_name: str | None = None) -> dict:
     """
-    Takes the structured markdown dashboard, formats it to premium HTML cards,
-    and dispatches it via the EMAIL_USER Gmail account.
-    recipient_email defaults to EMAIL_USER itself (CLI / Streamlit behaviour); the web API
-    passes the signed-in user's digest_email and name instead.
+    Render the markdown dashboard to the newspaper-style HTML email and send it via Resend
+    (app/services/email_sender.py) from the single server address.
+
+    recipient_email: the web API passes the signed-in user's digest_email; the CLI and
+    Streamlit UI fall back to DIGEST_TO_EMAIL. Returns {"success", "error", "id", "recipient"}.
     """
-    user_profile = {
-        "name": recipient_name or "Syed Aafreen"
-    }
-    
-    agent = EmailAgent(user_profile=user_profile)
+    recipient = (recipient_email or "").strip() or (os.getenv("DIGEST_TO_EMAIL") or "").strip().strip("'\"")
+    if not recipient:
+        return {"success": False, "error": "No recipient: pass recipient_email or set DIGEST_TO_EMAIL.",
+                "id": None, "recipient": None}
+
+    agent = EmailAgent(user_profile={"name": recipient_name or "there"})
     dashboard_payload = agent.create_dashboard_response(dashboard_markdown=dashboard_content, field=field)
-    html_content = dashboard_payload.to_html()
-    
-    # Extract keys and strip invisible characters/quotes securely
-    sender_email = os.getenv("EMAIL_USER")
-    sender_password = os.getenv("EMAIL_PASSWORD")
-    
-    if sender_email:
-        sender_email = sender_email.strip().strip("'").strip('"')
-    if sender_password:
-        sender_password = sender_password.strip().strip("'").strip('"')
-        
-    recipient_email = (recipient_email or "").strip() or sender_email
-    
-    # Log validation metrics immediately to debug trace console if missing
-    if not sender_email or not sender_password:
-        return {
-            "success": False,
-            "error": f"Missing credentials. Looked in: {env_path}. User found: {'YES' if sender_email else 'NO'}, Pass found: {'YES' if sender_password else 'NO'}"
-        }
-        
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"🚀 Your Daily {field} Career Dashboard"
-    msg["From"] = f"Career Pipeline Agent <{sender_email}>"
-    msg["To"] = recipient_email
-    
-    msg.attach(MIMEText(html_content, "html"))
-    
-    try:
-        with smtplib.SMTP("smtp.gmail.com", 587) as server:
-            server.starttls() 
-            server.login(sender_email, sender_password)
-            server.sendmail(sender_email, recipient_email, msg.as_string())
-            
-        return {
-            "success": True,
-            "error": None
-        }
-    except Exception as e:
-        return {
-            "success": False,
-            "error": str(e)
-        }
+
+    result = send_html_email(
+        to=recipient,
+        subject=f"🚀 Your Daily {field} Career Dashboard",
+        html=dashboard_payload.to_html(),
+    )
+    result["recipient"] = recipient
+    return result

@@ -35,7 +35,7 @@ An enterprise-grade, hybrid cloud-local intelligence pipeline that orchestrates 
 * **Dynamic Content RAG Matrix:** Semantic vector proximity searches executing spatial coordinate matching to mathematically filter relevant pipeline data.
 * **Deterministic Agent Generation:** A highly constrained `DigestAgent` utilizing zero-thinking token configuration parameters to guarantee stable, un-clipped markdown dispatches.
 * **Telemetry Monitoring Interface:** A decoupled frontend UI mapped via Streamlit providing real-time vertical progress nodes of the core execution cycle.
-* **Secure Downstream Distribution:** Asynchronous SMTP integration packaging AI markdown structures straight into native email client responsive views.
+* **Secure Downstream Distribution:** Resend API integration packaging AI markdown structures straight into native email client responsive views.
 
 ---
 
@@ -46,7 +46,7 @@ The interactive Streamlit interface provides an end-to-end telemetry map of the 
 ![Live System Pipeline Blueprint](assets/dashboard_ui.png)
 
 ### 2. Synthesized Email Output
-The production dashboard delivered via secured SMTP server infrastructure, containing dynamically extracted upskill roadmaps, breakthrough tech metrics, and contextual job openings.
+The production dashboard delivered through the Resend email API, containing dynamically extracted upskill roadmaps, breakthrough tech metrics, and contextual job openings.
 ![Dispatched Email Analytics Dashboard](assets/email_output.png)
 
 ---
@@ -73,7 +73,7 @@ The core vision pivoted from a brittle background script to a decoupled, multi-t
 To achieve this architecture, the entire application layer was rebuilt into clear, modular separation of concerns:
 * **Relational Persistence Layer (PostgreSQL):** Configured a relational schema instance mapped through SQLAlchemy. It transactionally hashes incoming job URLs and article payloads, preventing redundant database writes and enforcing structural lookback filters.
 * **Semantic Retrieval-Augmented Generation (ChromaDB & RAG Matrix):** Implemented an open-source vector store running a custom `GeminiEmbeddingBridge`. This module captures inputs, routes them cleanly via HTTP POST to the modern `gemini-embedding-2` endpoint, maps text chunks into high-dimensional vector coordinates, and isolates contextual text matching using spatial vector distances.
-* **Agentic Synthesis Core (Gemini-3.5-Flash):** Deployed a custom `DigestAgent` configured with an explicit output boundary (`max_output_tokens=1048`) and a zeroed reasoning budget (`"thinking_budget": 0`) to enforce rapid, stable, plain markdown returns easily read by standard SMTP delivery logic.
+* **Agentic Synthesis Core (Gemini-3.5-Flash):** Deployed a custom `DigestAgent` configured with an explicit output boundary (`max_output_tokens=1048`) and a zeroed reasoning budget (`"thinking_budget": 0`) to enforce rapid, stable, plain markdown returns easily rendered into the HTML email.
 * **System Control Tower Frontend (Streamlit):** Developed a unified frontend dashboard utilizing dynamic state status objects, enabling real-time progression monitoring across the five sequential pipeline stages.
 
 ---
@@ -90,7 +90,7 @@ To achieve this architecture, the entire application layer was rebuilt into clea
  ┌───────────────────────┐        ┌────────────────────────┐            ┌──────────────────────┐
  │ • Target Career Track │        │ • NewsAPI (Tech News)  │            │                      │
  │ • Recipient Email     │        │ • JSearch API (Jobs)   │            │  Historical Logs     │
- │ • SMTP App Password   │        │                        │            │  & Sent Digests      │
+ │                       │        │                        │            │  & Sent Digests      │
  └───────────┬───────────┘        └───────────┬────────────┘            └──────────┬───────────┘
              │                                │                                    │
              │ (Pass Profile)                 │ (Default 168h window)              │
@@ -191,7 +191,7 @@ To achieve this architecture, the entire application layer was rebuilt into clea
                     ▼                                                                       │
  ┌────────────────────────────────────────────────────────────────────────┐                 │
  │  app/services/process_email.py                                         │                 │
- │  Assembles Layout Template Structure & Encrypts SMTP Socket Connection │                 │
+ │  Assembles Layout Template Structure & Sends via the Resend API        │                 │
  └──────────────────┬─────────────────────────────────────────────────────┘                 │
                     │                                                                       │
                     ▼                                                                       │
@@ -234,7 +234,8 @@ AI_NEWS_AGGREGATOR/
 │   ├── services/
 │   │   ├── job_search.py        # JSearch (RapidAPI) job listings
 │   │   ├── rag_service.py       # ChromaDB vector store + GeminiEmbeddingBridge
-│   │   └── process_email.py     # HTML email rendering (EmailAgent) and Gmail SMTP delivery
+│   │   ├── process_email.py     # HTML email rendering (EmailAgent), send_digest_email
+│   │   └── email_sender.py      # Resend API delivery from the single server address
 │   ├── api/
 │   │   └── main.py              # FastAPI backend for the web app (/api/run-digest, /api/me/profile)
 │   ├── runner.py                # NewsAPI ingestion into the tech_news table
@@ -301,8 +302,9 @@ cp .env.example .env
 | `GEMINI_API_KEY` | Yes | Google AI Studio key, used for Gemini generation and embeddings |
 | `NEWS_API_KEY` | Yes | [NewsAPI](https://newsapi.org) key for AI news ingestion |
 | `RAPIDAPI_KEY` | Yes | [RapidAPI](https://rapidapi.com) key with access to the JSearch API |
-| `EMAIL_USER` | Yes | Gmail address the digest is sent from (and delivered to) |
-| `EMAIL_PASSWORD` | Yes | 16-character Gmail **App Password** (see note below) |
+| `RESEND_API_KEY` | Yes | API key from [resend.com](https://resend.com/api-keys); every digest is sent through Resend |
+| `RESEND_FROM_EMAIL` | No | Sender, e.g. `Prepwise Intel <digest@yourdomain.com>`, on a domain verified in Resend. Defaults to the test sender `onboarding@resend.dev` (see note below) |
+| `DIGEST_TO_EMAIL` | CLI / Streamlit | Where those digests are delivered. The web app sends to each user's `digest_email` instead |
 | `POSTGRES_USER` | No (default `postgres`) | Database user |
 | `POSTGRES_PASSWORD` | No (default `postgres`) | Database password |
 | `POSTGRES_DB` | No (default `AI_NEWS_AGGREGATOR`) | Database name |
@@ -317,7 +319,9 @@ The `POSTGRES_*` values are read both by the application and by `docker/docker-c
 
 > **⚠️ Security Note**
 >
-> Never use your regular Gmail password. Generate a **16-character App Password** from your Google Account after enabling **2-Step Verification**. Never commit your `.env` file.
+> Never commit your `.env` file. Users never give the app email credentials, only a destination address; all mail goes out from one sender through Resend.
+>
+> **Resend sender:** until you [verify a domain](https://resend.com/domains) and set `RESEND_FROM_EMAIL` on it, Resend only lets the test sender `onboarding@resend.dev` deliver to the email address of your own Resend account. To email other users of the web app, verify a domain first.
 
 ---
 
@@ -420,7 +424,7 @@ The frontend runs on http://localhost:5173 and proxies `/api/*` to the backend o
 | `GET /api/me/profile` | Bearer | The caller's `user_profiles` row |
 | `POST /api/run-digest` | Bearer | Queue a pipeline run for the caller: their `career_role` as the topic, emailed to their `digest_email`. Returns `202 {"status": "queued"}`; `409` if a run is already in progress |
 
-Requests carry the user's Supabase access token. The backend verifies it against Supabase's public signing keys (ES256), so no JWT secret is needed; `SUPABASE_JWT_SECRET` is only used if a project still issues legacy HS256 tokens. Digests are sent from the `EMAIL_USER` Gmail account, so the pipeline variables above are still required.
+Requests carry the user's Supabase access token. The backend verifies it against Supabase's public signing keys (ES256), so no JWT secret is needed; `SUPABASE_JWT_SECRET` is only used if a project still issues legacy HS256 tokens. Each digest goes to the user's `digest_email` from the server's Resend sender (`RESEND_FROM_EMAIL`), so `RESEND_API_KEY` and the other pipeline variables above are still required.
 
 
 ---

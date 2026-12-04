@@ -200,6 +200,9 @@ async def run_digest(claims: dict = Depends(current_user)) -> dict[str, str]:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No profile yet. Finish onboarding first.")
     if not profile["is_active"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "Your digest is paused.")
+    if not os.getenv("RESEND_API_KEY", "").strip():
+        # Fail now rather than reporting "queued" and failing silently in the background.
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Email delivery is not configured on the server.")
 
     if not _pipeline_lock.acquire(blocking=False):
         raise HTTPException(

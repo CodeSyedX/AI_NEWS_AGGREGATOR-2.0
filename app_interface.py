@@ -37,16 +37,10 @@ with col1:
     )
     
     user_email = st.text_input(
-        "Sender Gmail Account",
-        value=os.getenv("EMAIL_USER", ""),
-        placeholder="you@gmail.com",
-    )
-
-    smtp_password = st.text_input(
-        "App Password (16-character Google SMTP Key)",
-        value=os.getenv("EMAIL_PASSWORD", ""),
-        type="password",
-        placeholder="Leave blank to use .env",
+        "Deliver digest to",
+        value=os.getenv("DIGEST_TO_EMAIL", ""),
+        placeholder="you@example.com",
+        help="Only the destination address. Digests are sent from the server's address via Resend.",
     )
     
     trigger_execution = st.button("🚀 INITIATE SYSTEM EXECUTION DISPATCH")
@@ -56,12 +50,11 @@ with col2:
     st.write("Monitor how data scales across your relational, vector, and model layers in real-time.")
     
     if trigger_execution:
-        if not user_email or not smtp_password:
-            st.error("❌ Provisioning halted: Active destination email and SMTP credentials required.")
+        if not user_email.strip():
+            st.error("❌ Provisioning halted: a destination email address is required.")
+        elif not os.getenv("RESEND_API_KEY", "").strip():
+            st.error("❌ RESEND_API_KEY is not set in .env.")
         else:
-            # Inject user configurations dynamically into environmental variables for this thread session
-            os.environ["EMAIL_USER"] = user_email
-            os.environ["EMAIL_PASSWORD"] = smtp_password
             
             # --- STAGE 1: SCRAPING MATRIX ---
             s1 = st.status("🌐 Stage 1: Ingesting Live Web Data Vectors...", expanded=True)
@@ -83,13 +76,13 @@ with col2:
             
             # Execute the actual clean backend pipeline you built!
             try:
-                pipeline_result = run_daily_pipeline(top_n=10, field=target_field)
+                pipeline_result = run_daily_pipeline(top_n=10, field=target_field, recipient_email=user_email.strip())
                 
                 if pipeline_result.get("success"):
                     s4.update(label="✅ Stage 4 Complete: 3-Item Dashboard synthesized cleanly via Gemini.", state="complete")
                     
-                    # --- STAGE 5: DOWNSTREAM SMTP TRANSFER ---
-                    st.success(f"🎉 Stage 5 Complete! A beautifully styled dashboard has been dispatched via SMTP to: {user_email}")
+                    # --- STAGE 5: EMAIL DELIVERY (Resend) ---
+                    st.success(f"🎉 Stage 5 Complete! A beautifully styled dashboard has been sent via Resend to: {user_email}")
                     
                     # Render an interactive preview block for presentation day
                     st.balloons()
