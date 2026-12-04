@@ -5,8 +5,34 @@ from pathlib import Path
 # Force target root resolution
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
+from sqlalchemy import text
+
 from app.database.models import Base
 from app.database.connection import engine
+
+
+def is_supabase(conn) -> bool:
+    """Supabase databases always have the 'anon' and 'authenticated' API roles."""
+    count = conn.execute(
+        text("SELECT count(*) FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
+    ).scalar()
+    return count == 2
+
+
+def enable_rls_if_supabase() -> None:
+    """
+    On Supabase, tables in the public schema are exposed through its Data API, and
+    without row-level security anyone with the publishable key can read/write them.
+    Enabling RLS with no policies blocks that API access; the pipeline connects as
+    'postgres', which bypasses RLS, so it is unaffected. No-op on plain PostgreSQL.
+    """
+    with engine.begin() as conn:
+        if not is_supabase(conn):
+            return
+        preparer = engine.dialect.identifier_preparer
+        for table in Base.metadata.sorted_tables:
+            conn.execute(text(f"ALTER TABLE {preparer.format_table(table)} ENABLE ROW LEVEL SECURITY"))
+            print(f"🔒 Row-level security enabled on {table.name}")
 
 
 def main() -> None:
@@ -26,6 +52,9 @@ def main() -> None:
 
     print("🚀 Creating any missing tables...")
     Base.metadata.create_all(engine)
+
+    # Runs after every create/reset so freshly (re)created tables are never left open.
+    enable_rls_if_supabase()
 
     print("✅ Schema is up to date.")
 

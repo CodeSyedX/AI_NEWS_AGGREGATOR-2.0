@@ -13,7 +13,7 @@ The project uses `uv` (`pyproject.toml` + `uv.lock`, Python >=3.12). There is no
 ```bash
 uv sync                                                    # Create .venv and install locked deps
 docker compose -f docker/docker-compose.yml up -d          # Postgres 17 on :5432, db AI_NEWS_AGGREGATOR
-uv run python app/database/create_tables.py                # Create missing tables only (non-destructive)
+uv run python app/database/create_tables.py                # Create missing tables only (non-destructive); enables RLS on Supabase
 uv run python app/database/create_tables.py --reset        # DROP all tables + data, then recreate
 uv run python check_db.py                                  # Connectivity / schema / dedup write health check
 uv run python main.py [hours] [top_n]                      # Full pipeline from CLI (hours default 168; field fixed to "AI/ML Engineer")
@@ -30,7 +30,8 @@ If a shell has an old `VIRTUAL_ENV` activated (for example from before the proje
 `.env` sits at the repo root and is loaded with `python-dotenv` in several modules. `.env.example` is the template and lists every variable. The README has the same list as a table; keep the two in step.
 
 - **Required by `main.py`** (it exits early if any is missing): `GEMINI_API_KEY`, `NEWS_API_KEY`, `RAPIDAPI_KEY`, `EMAIL_USER`, `EMAIL_PASSWORD` (a Gmail app password). `job_search.py` also falls back to `RAPID_API_KEY`, but `main.py`'s check only accepts `RAPIDAPI_KEY`.
-- **Database:** `app/database/connection.py::get_database_url()` uses `DATABASE_URL` if set (it rewrites a legacy `postgres://` scheme to `postgresql://`). Otherwise it builds the URL from `POSTGRES_USER/PASSWORD/HOST/PORT/DB`, whose defaults match `docker/docker-compose.yml`. Postgres database names are case-sensitive: the DB is `AI_NEWS_AGGREGATOR`, not `ai_news_aggregator`.
+- **Database:** `app/database/connection.py::get_database_url()` uses `DATABASE_URL` if set (it rewrites a legacy `postgres://` scheme to `postgresql://`). Otherwise it builds the URL from `POSTGRES_USER/PASSWORD/HOST/PORT/DB`, whose defaults match `docker/docker-compose.yml`. Postgres database names are case-sensitive: the local DB is `AI_NEWS_AGGREGATOR`, not `ai_news_aggregator`.
+- **Supabase (current setup):** the local `.env` sets `DATABASE_URL` to the Supabase **session pooler** (`aws-0-ap-southeast-1.pooler.supabase.com:5432`, user `postgres.<project-ref>`, db `postgres`). While it is set, every entry point uses Supabase and ignores the Docker DB; comment it out to go back to local. Don't switch to the direct host `db.<project-ref>.supabase.co`: it is IPv6-only and this dev machine has no IPv6. Passwords in the URL must be URL-encoded and must not keep the `[ ]` from Supabase's template.
 
 ## Architecture
 
@@ -54,6 +55,8 @@ There are no hardcoded fallback articles, jobs or RAG context. Keep it that way:
 ### Persistence
 
 `app/database/models.py` defines 4 SQLAlchemy tables: `tech_news`, `tutorial_resources`, `job_openings`, `generated_digest_logs`. All DB access goes through `app/database/repository.py::Repository`, which creates its own session if none is passed. There are no Alembic migrations. `create_tables.py` only runs `create_all`, which never alters existing tables: a new column on an existing model needs `--reset` (wipes data) or a migration tool.
+
+**Row-level security on Supabase:** Supabase exposes `public` tables through its Data API, so a table without RLS is readable and writable by anyone holding the project's publishable key. After every create or `--reset`, `create_tables.py::enable_rls_if_supabase()` enables RLS (with no policies) on every table in `Base.metadata`. It detects Supabase by the presence of the `anon` and `authenticated` roles, and does nothing on plain PostgreSQL. The pipeline connects as `postgres`, which bypasses RLS, so it is unaffected. Any new table must be created through `create_tables.py` (or have RLS enabled by hand); do not add permissive policies unless a client genuinely needs Data API access.
 
 ### Layout
 
