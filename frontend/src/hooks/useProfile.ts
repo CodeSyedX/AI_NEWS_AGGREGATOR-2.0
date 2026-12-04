@@ -23,19 +23,33 @@ const profileKey = (userId: string | undefined) => ['profile', userId] as const
 /** "08:00:00" → "08:00" for <input type="time">. */
 export const toTimeInput = (time: string) => time.slice(0, 5)
 
+/**
+ * The confirmed current session's user id. Data API requests carry this session's JWT,
+ * so querying only after it exists means RLS (auth.uid() = id) sees the right user.
+ */
+async function requireSessionUserId(): Promise<string> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession()
+  if (!session) throw new Error('You are signed out. Please sign in again.')
+  return session.user.id
+}
+
 export function useProfile() {
-  const { user } = useAuth()
+  const { user, session, loading } = useAuth()
   const queryClient = useQueryClient()
   const key = profileKey(user?.id)
 
   const query = useQuery({
     queryKey: key,
-    enabled: !!user,
+    // Only once the auth state is restored and a session is confirmed.
+    enabled: !loading && !!session,
     queryFn: async (): Promise<UserProfile | null> => {
+      const userId = await requireSessionUserId()
       const { data, error } = await supabase
         .from('user_profiles')
         .select('*')
-        .eq('id', user!.id)
+        .eq('id', userId)
         .maybeSingle()
       if (error) throw error
       return data as UserProfile | null
@@ -46,7 +60,7 @@ export function useProfile() {
     mutationFn: async (input: ProfileInput) => {
       const { data, error } = await supabase
         .from('user_profiles')
-        .insert({ id: user!.id, ...input })
+        .insert({ id: await requireSessionUserId(), ...input })
         .select()
         .single()
       if (error) throw error
@@ -60,7 +74,7 @@ export function useProfile() {
       const { data, error } = await supabase
         .from('user_profiles')
         .update(input)
-        .eq('id', user!.id)
+        .eq('id', await requireSessionUserId())
         .select()
         .single()
       if (error) throw error
@@ -71,7 +85,7 @@ export function useProfile() {
 
   const deleteProfile = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.from('user_profiles').delete().eq('id', user!.id)
+      const { error } = await supabase.from('user_profiles').delete().eq('id', await requireSessionUserId())
       if (error) throw error
     },
     onSuccess: () => queryClient.setQueryData(key, null),

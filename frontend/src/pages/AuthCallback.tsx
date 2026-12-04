@@ -1,39 +1,36 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { PageLoader } from '../components/RouteGuards'
 import AuroraBackground from '../components/AuroraBackground'
 
 /**
- * Google redirects here with ?code=... (PKCE). Exchange it for a session, then route:
- * no user_profiles row → /onboarding, otherwise → /dashboard.
+ * Google redirects here with ?code=... (PKCE). The shared client exchanges the code itself
+ * (detectSessionInUrl: true); this page waits until that session is fully established, then
+ * routes: no user_profiles row → /onboarding, otherwise → /dashboard.
  */
 export default function AuthCallback() {
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
-  // React StrictMode runs effects twice in dev; a PKCE code can only be exchanged once.
-  const started = useRef(false)
 
   useEffect(() => {
-    if (started.current) return
-    started.current = true
+    let cancelled = false
 
     const run = async () => {
       const params = new URLSearchParams(window.location.search)
       const oauthError = params.get('error_description') ?? params.get('error')
       if (oauthError) throw new Error(oauthError)
 
-      const code = params.get('code')
-      if (code) {
-        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
-        if (exchangeError) throw exchangeError
-      }
-
+      // getSession() waits for the client's initialisation, which includes the automatic
+      // ?code= exchange, so once it resolves the session (and its JWT) is in place.
       const {
         data: { session },
+        error: sessionError,
       } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
       if (!session) throw new Error('Sign-in did not complete. Please try again.')
 
+      // This request now carries the user's access token, so RLS sees auth.uid().
       const { data: profile, error: profileError } = await supabase
         .from('user_profiles')
         .select('id')
@@ -41,10 +38,15 @@ export default function AuthCallback() {
         .maybeSingle()
       if (profileError) throw profileError
 
-      navigate(profile ? '/dashboard' : '/onboarding', { replace: true })
+      if (!cancelled) navigate(profile ? '/dashboard' : '/onboarding', { replace: true })
     }
 
-    run().catch((e: unknown) => setError(e instanceof Error ? e.message : 'Sign-in failed.'))
+    run().catch((e: unknown) => {
+      if (!cancelled) setError(e instanceof Error ? e.message : 'Sign-in failed.')
+    })
+    return () => {
+      cancelled = true
+    }
   }, [navigate])
 
   if (!error) return <PageLoader label="Signing you in…" />
