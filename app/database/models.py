@@ -1,8 +1,18 @@
 from datetime import datetime
 from sqlalchemy import Column, String, DateTime, Text
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
+
+
+def user_id_column() -> Column:
+    """
+    Owning user (Supabase auth.users.id). Nullable until the frontend passes a real user ID.
+    The foreign key to auth.users and the index live in migrations/002_add_user_id_columns.sql,
+    because the auth schema only exists on Supabase (create_all must still work on plain Postgres).
+    """
+    return Column(UUID(as_uuid=True), nullable=True)
 
 class TechNews(Base):
     """
@@ -18,6 +28,7 @@ class TechNews(Base):
     source_platform = Column(String, nullable=True)  # e.g., 'Anthropic', 'OpenAI', 'TechCrunch'
     published_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    user_id = user_id_column()
 
 
 class TutorialResource(Base):
@@ -32,6 +43,7 @@ class TutorialResource(Base):
     youtube_search_phrase = Column(String, nullable=False)  # The exact search instruction string
     actionable_steps = Column(Text, nullable=False)  # Serialized text or details of steps
     created_at = Column(DateTime, default=datetime.utcnow)
+    user_id = user_id_column()
 
 
 class JobOpening(Base):
@@ -48,6 +60,7 @@ class JobOpening(Base):
     key_requirement = Column(String, nullable=True)
     description = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
+    user_id = user_id_column()
 
 
 class GeneratedDigestLog(Base):
@@ -62,3 +75,4 @@ class GeneratedDigestLog(Base):
     target_field = Column(String, default="AI/ML Engineer")
     full_markdown_content = Column(Text, nullable=False)  # Stores the complete generated email body
     created_at = Column(DateTime, default=datetime.utcnow)
+    user_id = user_id_column()

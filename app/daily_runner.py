@@ -82,7 +82,12 @@ def parse_upskill_item(dashboard_markdown: str) -> Optional[dict]:
     }
 
 
-def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, field: str = "AI/ML Engineer") -> dict:
+def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, field: str = "AI/ML Engineer",
+                       user_id: Optional[str] = None) -> dict:
+    """
+    Run the full pipeline. user_id is the Supabase auth.users id that owns every row written
+    in this run; optional (rows get NULL) until the frontend passes a real user ID.
+    """
     start_time = datetime.now()
     logger.info("=" * 60)
     logger.info(f"Starting Personalized Career & Upskill Pipeline ({field})")
@@ -111,7 +116,7 @@ def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, fie
         logger.info("\n[1/5] Gathering fresh industry content and job vectors...")
         
         # NewsAPI lookback window: whatever the caller passed (default 168h / 7 days)
-        scraping_results = run_scrapers(hours=hours) or {}
+        scraping_results = run_scrapers(hours=hours, user_id=user_id) or {}
         
         # Extract the uniform tech_news dictionary array populated by the API runner
         raw_news_entries = scraping_results.get("tech_news", [])
@@ -137,7 +142,8 @@ def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, fie
                     title=job.get("title"),
                     company=job.get("company"),
                     url=job.get("url"),
-                    description=job.get("description", "")
+                    description=job.get("description", ""),
+                    user_id=user_id,
                 )
                 unique_live_jobs.append(job)
             else:
@@ -188,7 +194,7 @@ def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, fie
             logger.info("\n[4/5] Spawning Gemini DigestAgent to compile the 3-item career roadmap...")
 
             # Query database to build dynamic prompt exclusion filters based on sent history logs
-            historical_digests = repo.get_historical_digests(limit=5)
+            historical_digests = repo.get_historical_digests(limit=5, user_id=user_id)
             exclusion_clause = ""
             if historical_digests:
                 exclusion_clause = f"\n\nCRITICAL CONTEXT DEDUPLICATION VARIETY CONSTRAINTS:\n"
@@ -218,7 +224,7 @@ def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, fie
             try:
                 upskill = parse_upskill_item(dashboard_content)
                 if upskill:
-                    repo.create_tutorial_resource(**upskill)
+                    repo.create_tutorial_resource(**upskill, user_id=user_id)
                     logger.info(f"📚 Logged upskill target: {upskill['target_skill']}")
                 else:
                     logger.warning("Could not find a 'Target Skill/Tool' line in ITEM 1; nothing written to tutorial_resources.")
@@ -241,7 +247,8 @@ def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, fie
                 repo.log_generated_digest(
                     user_email=email_user_target,
                     target_field=field,
-                    full_markdown_content=dashboard_content
+                    full_markdown_content=dashboard_content,
+                    user_id=user_id,
                 )
                 logger.info("✅ Dispatched dashboard logged cleanly to generated_digest_logs table.")
         else:

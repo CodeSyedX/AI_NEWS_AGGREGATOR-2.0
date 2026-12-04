@@ -9,10 +9,11 @@ logger = logging.getLogger(__name__)
 # Default NewsAPI lookback window (7 days). Callers may pass any other value.
 DEFAULT_LOOKBACK_HOURS = 168
 
-def run_scrapers(hours: int = DEFAULT_LOOKBACK_HOURS) -> dict:
+def run_scrapers(hours: int = DEFAULT_LOOKBACK_HOURS, user_id=None) -> dict:
     """
     Fetches uniform breaking technology headlines from a global news API service
     and synchronizes them into the local PostgreSQL and RAG matrix.
+    user_id (optional) is stored as the owner of the inserted tech_news rows.
     """
     repo = Repository()
     api_key = os.getenv("NEWS_API_KEY")
@@ -74,7 +75,7 @@ def run_scrapers(hours: int = DEFAULT_LOOKBACK_HOURS) -> dict:
     # Bulk synchronize results directly into the PostgreSQL tech_news relational storage table
     if all_scraped_items:
         logger.info(f"⚙️ Logging {len(all_scraped_items)} fresh items into PostgreSQL TechNews index...")
-        repo.bulk_create_tech_news(all_scraped_items)
+        repo.bulk_create_tech_news(all_scraped_items, user_id=user_id)
         
     return {"tech_news": all_scraped_items}
 

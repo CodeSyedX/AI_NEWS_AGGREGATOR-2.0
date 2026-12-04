@@ -1,5 +1,6 @@
 import os
-from sqlalchemy import create_engine
+from urllib.parse import quote
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 
@@ -30,6 +31,22 @@ engine = create_engine(
     max_overflow=20        # Allows bursting up to 20 additional temporary connections
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def is_supabase(conn) -> bool:
+    """Supabase databases always have the 'anon' and 'authenticated' API roles."""
+    count = conn.execute(
+        text("SELECT count(*) FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
+    ).scalar()
+    return count == 2
+
+
+def redact_password(message: str) -> str:
+    """Remove the DB password (raw and URL-encoded) from text before printing/logging it."""
+    password = engine.url.password or ""
+    for form in {password, quote(password, safe="")} - {""}:
+        message = message.replace(form, "<hidden>")
+    return message
 
 def get_session():
     """

@@ -8,15 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from sqlalchemy import text
 
 from app.database.models import Base
-from app.database.connection import engine
-
-
-def is_supabase(conn) -> bool:
-    """Supabase databases always have the 'anon' and 'authenticated' API roles."""
-    count = conn.execute(
-        text("SELECT count(*) FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
-    ).scalar()
-    return count == 2
+from app.database.connection import engine, is_supabase
 
 
 def enable_rls_if_supabase() -> None:
@@ -57,6 +49,14 @@ def main() -> None:
     enable_rls_if_supabase()
 
     print("✅ Schema is up to date.")
+
+    if args.reset:
+        with engine.connect() as conn:
+            on_supabase = is_supabase(conn)
+        if on_supabase:
+            # The reset dropped the user_id foreign keys/indexes that migration 002 added.
+            print("ℹ️  Re-add the user_id foreign keys and indexes with:\n"
+                  "    uv run python app/database/migrate.py --reapply 002")
 
 
 if __name__ == "__main__":

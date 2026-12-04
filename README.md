@@ -331,7 +331,18 @@ This only creates tables that don't exist yet; existing data is never touched. T
 uv run python app/database/create_tables.py --reset
 ```
 
-## 3. (Optional) Check the Connection
+## 3. Apply the Migrations (Supabase only)
+
+If `DATABASE_URL` points at Supabase, apply the SQL migrations in `app/database/migrations/` (user profiles, per-user `user_id` columns, row-level security policies). They are applied in filename order and tracked in a `schema_migrations` table, so running it again only applies new ones:
+
+```bash
+uv run python app/database/migrate.py            # apply pending migrations
+uv run python app/database/migrate.py --status   # see what is applied / pending
+```
+
+They depend on Supabase's `auth` schema, so skip this step for the local Docker database. After `create_tables.py --reset` on Supabase, run `uv run python app/database/migrate.py --reapply 002`.
+
+## 4. (Optional) Check the Connection
 
 ```bash
 uv run python check_db.py

@@ -15,6 +15,7 @@ uv sync                                                    # Create .venv and in
 docker compose -f docker/docker-compose.yml up -d          # Postgres 17 on :5432, db AI_NEWS_AGGREGATOR
 uv run python app/database/create_tables.py                # Create missing tables only (non-destructive); enables RLS on Supabase
 uv run python app/database/create_tables.py --reset        # DROP all tables + data, then recreate
+uv run python app/database/migrate.py                      # Supabase only: apply pending SQL migrations (--status, --reapply, --mark-applied)
 uv run python check_db.py                                  # Connectivity / schema / dedup write health check
 uv run python main.py [hours] [top_n]                      # Full pipeline from CLI (hours default 168; field fixed to "AI/ML Engineer")
 uv run streamlit run app_interface.py                      # UI on http://localhost:8501
@@ -35,9 +36,11 @@ If a shell has an old `VIRTUAL_ENV` activated (for example from before the proje
 
 ## Architecture
 
-The live pipeline is `app/daily_runner.py::run_daily_pipeline(hours=168, top_n, field)`. Both `main.py` and `app_interface.py` call it. The Streamlit UI passes the user's email and password by setting `os.environ["EMAIL_USER"/"EMAIL_PASSWORD"]` before it calls the pipeline. Stages:
+The live pipeline is `app/daily_runner.py::run_daily_pipeline(hours=168, top_n, field, user_id=None)`. Both `main.py` and `app_interface.py` call it. The Streamlit UI passes the user's email and password by setting `os.environ["EMAIL_USER"/"EMAIL_PASSWORD"]` before it calls the pipeline. Stages:
 
 1. **Ingest news**: `app/runner.py::run_scrapers(hours)` queries NewsAPI with a lookback of `hours`. The default is `DEFAULT_LOOKBACK_HOURS = 168` in `app/runner.py`, the single source of that default; `daily_runner.py` and `main.py` import it. Results are bulk-inserted into `tech_news`.
+
+**`user_id`:** every row the pipeline writes (all four tables) is stamped with the `user_id` passed to `run_daily_pipeline`, which threads it through `run_scrapers` and every `Repository` create method; `get_historical_digests(user_id=...)` scopes the variety clause to that user. It is optional for now: `main.py` and the Streamlit UI pass nothing, so rows get NULL. It becomes required once the React frontend passes a real Supabase user ID. `Repository` validates it as a UUID up front (`ValueError` if malformed), and the DB foreign key rejects IDs not in `auth.users`. Dedup keys are still global (job/news `id` = md5 of URL, tutorial `id` = md5 of skill), so two users cannot yet own the same job, article or skill; per-user keys are needed before multi-user.
 2. **Vectorize**: `app/services/rag_service.py::RAGMatrix` keeps a persistent ChromaDB at `app/chroma_db/` (gitignored and untracked, cleared on every run via `clear_old_vectors()`). Embeddings come from the custom `GeminiEmbeddingBridge` (`gemini-embedding-2`).
 3. **Jobs and dedup**: `app/services/job_search.py::fetch_fresh_jobs` fetches listings. `Repository.is_job_duplicate(url)` filters out jobs already stored, and new ones are inserted into `job_openings`.
 4. **Retrieve**: `retrieve_relevant_context(field, limit=5)` returns the top semantic matches. It is only called if news was ingested.
@@ -54,7 +57,18 @@ There are no hardcoded fallback articles, jobs or RAG context. Keep it that way:
 
 ### Persistence
 
-`app/database/models.py` defines 4 SQLAlchemy tables: `tech_news`, `tutorial_resources`, `job_openings`, `generated_digest_logs`. All DB access goes through `app/database/repository.py::Repository`, which creates its own session if none is passed. There are no Alembic migrations. `create_tables.py` only runs `create_all`, which never alters existing tables: a new column on an existing model needs `--reset` (wipes data) or a migration tool.
+`app/database/models.py` defines 4 SQLAlchemy tables: `tech_news`, `tutorial_resources`, `job_openings`, `generated_digest_logs`, each with a nullable `user_id` UUID (no FK in the ORM, because `auth` only exists on Supabase). All DB access goes through `app/database/repository.py::Repository`, which creates its own session if none is passed. `create_tables.py` only runs `create_all`, which never alters existing tables.
+
+**Migrations (Supabase only):** plain SQL files in `app/database/migrations/`, applied in filename order by `app/database/migrate.py`, which records each in `public.schema_migrations` (RLS on) and runs each file plus its record in one transaction. It refuses to run on plain PostgreSQL. Schema changes to existing tables go in a new numbered migration, not in `create_tables.py`.
+
+Setup order on a new Supabase database:
+1. `create_tables.py` creates the 4 pipeline tables (with `user_id`) and enables RLS.
+2. `migrate.py` applies, in order:
+   - `001_add_user_profiles.sql`: `user_profiles` (PK/FK to `auth.users`, cascade delete), RLS, SELECT/INSERT/UPDATE own-row policies.
+   - `002_add_user_id_columns.sql`: on the 4 pipeline tables, adds `user_id` if missing, FK `<table>_user_id_fkey` to `auth.users` (`ON DELETE CASCADE`) and index `idx_<table>_user_id`. **Idempotent** (it must be: `create_tables.py` may already have added the column).
+   - `003_user_profiles_updated_at_and_delete_policy.sql`: `public.set_updated_at()` (pinned `search_path`) + `BEFORE UPDATE` trigger on `user_profiles`, and the DELETE own-row policy.
+
+After `create_tables.py --reset` on Supabase the FKs/indexes from 002 are gone but it is still recorded as applied: run `migrate.py --reapply 002` (the script prints this reminder). Migrations applied by hand can be recorded with `--mark-applied`. Never edit a migration that is applied on a shared DB unless the result is identical (002 was rewritten to be idempotent with the same names) and keep new ones idempotent where practical.
 
 **Row-level security on Supabase:** Supabase exposes `public` tables through its Data API, so a table without RLS is readable and writable by anyone holding the project's publishable key. After every create or `--reset`, `create_tables.py::enable_rls_if_supabase()` enables RLS (with no policies) on every table in `Base.metadata`. It detects Supabase by the presence of the `anon` and `authenticated` roles, and does nothing on plain PostgreSQL. The pipeline connects as `postgres`, which bypasses RLS, so it is unaffected. Any new table must be created through `create_tables.py` (or have RLS enabled by hand); do not add permissive policies unless a client genuinely needs Data API access.
 
@@ -63,7 +77,8 @@ There are no hardcoded fallback articles, jobs or RAG context. Keep it that way:
 ```
 app/
   agent/digest_agent.py           # DigestAgent (Gemini dashboard writer)
-  database/                       # connection, models, repository, create_tables
+  database/                       # connection, models, repository, create_tables, migrate
+  database/migrations/*.sql       # numbered Supabase SQL migrations (run by migrate.py)
   services/job_search.py          # JSearch
   services/rag_service.py         # ChromaDB + GeminiEmbeddingBridge
   services/process_email.py       # EmailAgent + HTML template + SMTP send
