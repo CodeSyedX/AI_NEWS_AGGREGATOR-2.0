@@ -37,14 +37,16 @@ with col1:
     )
     
     user_email = st.text_input(
-        "Target Delivery Email (Inbox Address)", 
-        value=os.getenv("EMAIL_USER", "syde967aafn@gmail.com")
+        "Sender Gmail Account",
+        value=os.getenv("EMAIL_USER", ""),
+        placeholder="you@gmail.com",
     )
-    
+
     smtp_password = st.text_input(
-        "App Password (16-character Google SMTP Key)", 
-        value=os.getenv("EMAIL_PASSWORD", "rlxfcuurzaspakof"), 
-        type="password"
+        "App Password (16-character Google SMTP Key)",
+        value=os.getenv("EMAIL_PASSWORD", ""),
+        type="password",
+        placeholder="Leave blank to use .env",
     )
     
     trigger_execution = st.button("🚀 INITIATE SYSTEM EXECUTION DISPATCH")
@@ -81,7 +83,7 @@ with col2:
             
             # Execute the actual clean backend pipeline you built!
             try:
-                pipeline_result = run_daily_pipeline(hours=24, top_n=10, field=target_field)
+                pipeline_result = run_daily_pipeline(top_n=10, field=target_field)
                 
                 if pipeline_result.get("success"):
                     s4.update(label="✅ Stage 4 Complete: 3-Item Dashboard synthesized cleanly via Gemini.", state="complete")

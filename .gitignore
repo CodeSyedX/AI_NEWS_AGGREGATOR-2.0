@@ -102,3 +102,6 @@ app/alembic/versions/*
 playground/*.png
 
 app/google-service-account.json
+
+# Local vector store (regenerated on each run)
+app/chroma_db/

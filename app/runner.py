@@ -6,7 +6,10 @@ from .database.repository import Repository
 
 logger = logging.getLogger(__name__)
 
-def run_scrapers(hours: int = 24) -> dict:
+# Default NewsAPI lookback window (7 days). Callers may pass any other value.
+DEFAULT_LOOKBACK_HOURS = 168
+
+def run_scrapers(hours: int = DEFAULT_LOOKBACK_HOURS) -> dict:
     """
     Fetches uniform breaking technology headlines from a global news API service
     and synchronizes them into the local PostgreSQL and RAG matrix.
@@ -77,5 +80,5 @@ def run_scrapers(hours: int = 24) -> dict:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    results = run_scrapers(hours=24)
+    results = run_scrapers()
     print(f"Total structured articles scraped via API: {len(results['tech_news'])}")

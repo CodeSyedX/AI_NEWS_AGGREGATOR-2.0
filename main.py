@@ -5,45 +5,47 @@ from dotenv import load_dotenv
 # 1. Force load the environment variables from the root .env immediately
 load_dotenv()
 
-# --- 🔍 DYNAMIC ACCURACY CHECK ---
+# --- 🔍 ENV VARIABLE VERIFICATION SYSTEM ---
+# Reports presence only. Never print secret values or lengths — that leaks
+# into terminal scrollback, CI logs, and screen recordings.
+REQUIRED_VARS = [
+    "GEMINI_API_KEY",
+    "NEWS_API_KEY",
+    "RAPIDAPI_KEY",
+    "EMAIL_USER",
+    "EMAIL_PASSWORD",
+]
+
 print("=" * 60)
 print("          ENV VARIABLE VERIFICATION SYSTEM          ")
 print("=" * 60)
-all_keys = list(os.environ.keys())
 
-print(f"Is 'GEMINI_API_KEY' found?   {'✅ YES' if 'GEMINI_API_KEY' in all_keys else '❌ NO'}")
-print(f"Is 'EMAIL_USER' found?       {'✅ YES' if 'EMAIL_USER' in all_keys else '❌ NO'}")
-print(f"Is 'EMAIL_PASSWORD' found?   {'✅ YES' if 'EMAIL_PASSWORD' in all_keys else '❌ NO'}")
+missing_vars = []
+for name in REQUIRED_VARS:
+    is_set = bool(os.getenv(name, "").strip())
+    print(f"Is '{name}' found?   {'✅ YES' if is_set else '❌ NO'}")
+    if not is_set:
+        missing_vars.append(name)
 
-raw_user = os.getenv("EMAIL_USER", "")
-raw_pass = os.getenv("EMAIL_PASSWORD", "")
-
-if raw_user:
-    print(f"-> Loaded EMAIL_USER value:  '{raw_user.strip()}' (Length: {len(raw_user)})")
-else:
-    print("-> Loaded EMAIL_USER value:  **EMPTY OR MISSING**")
-
-if raw_pass:
-    print(f"-> Loaded EMAIL_PASSWORD value: '{raw_pass.strip()}' (Length: {len(raw_pass)} chars)")
-else:
-    print("-> Loaded EMAIL_PASSWORD value: **EMPTY OR MISSING**")
 print("=" * 60)
 # ---------------------------------
 
-# 2. Verify the key is present before attempting imports that use it
-if not os.getenv("GEMINI_API_KEY"):
-    print("❌ ERROR: GEMINI_API_KEY could not be found in your root .env file!")
+# 2. Verify all required keys are present before attempting imports that use them
+if missing_vars:
+    print(f"❌ ERROR: Missing required variable(s): {', '.join(missing_vars)}")
     print("Please check that your .env file is in the root directory and configured correctly.")
+    print("See .env.example for the full list of required variables.")
     sys.exit(1)
 
 # 3. Safe to import the pipeline logic now
 from app.daily_runner import run_daily_pipeline
+from app.runner import DEFAULT_LOOKBACK_HOURS
 
-def main(hours: int = 24, top_n: int = 10, field: str = "AI/ML Engineer"):
+def main(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, field: str = "AI/ML Engineer"):
     return run_daily_pipeline(hours=hours, top_n=top_n, field=field)
 
 if __name__ == "__main__":
-    hours = 24
+    hours = DEFAULT_LOOKBACK_HOURS
     top_n = 10
     target_field = "AI/ML Engineer"  # Target field customization
     

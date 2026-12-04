@@ -60,7 +60,12 @@ class DigestAgent:
         - **Job Title**: [Title]
         - **Company**: [Company Name]
         - **Key Requirement**: [1 major skill they request]
-        - **Application Link**: [Provide the source URL or placeholder link if missing]
+        - **Application Link**: [Provide the source URL]
+
+        ### MISSING DATA RULE:
+        - If RAW TECH NEWS says "NO FRESH ITEMS TODAY", ITEM 2 must contain only the line "_No fresh tech news today._"
+        - If RAW JOB LISTINGS says "NO FRESH ITEMS TODAY", ITEM 3 must contain only the line "_No fresh job openings today._"
+        - Never invent articles, companies, job postings or links that are not in the DATA INPUTS.
         """
 
         max_retries = 3

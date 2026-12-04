@@ -1,7 +1,7 @@
 # 🪐 Prepwise Intel Engine: Autonomous Hybrid-RAG Multi-Agent Pipeline
 
-![Python](https://img.shields.io/badge/Python-3.11-blue)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
+![Python](https://img.shields.io/badge/Python-3.12%2B-blue)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-blue)
 ![ChromaDB](https://img.shields.io/badge/Vector%20DB-ChromaDB-success)
 ![Gemini](https://img.shields.io/badge/LLM-Gemini%203.5%20Flash-orange)
 ![Streamlit](https://img.shields.io/badge/UI-Streamlit-red)
@@ -17,14 +17,13 @@ An enterprise-grade, hybrid cloud-local intelligence pipeline that orchestrates 
 - [📸 System Telemetry Showcase](#-system-telemetry-showcase)
 - [📖 The Engineering Journey: Evolution & Paradigms](#-the-engineering-journey-evolution--paradigms)
 - [🛠️ Deep-Dive System Flow Topology](#️-deep-dive-system-flow-topology)
-- [🏗️ Enterprise Tech Stack Components](#️-enterprise-tech-stack-components)
-- [📂 Monolithic Directory Architecture](#-monolithic-directory-architecture)
-- [⚙️ Deterministic Installation Blueprint](#️-deterministic-installation-blueprint)
-- [🗄️ Relational Database Instantiation](#️-relational-database-instantiation)
-- [🔐 Secure Environmental Profiles](#-secure-environmental-profiles)
-- [▶️ Operational Pipeline Execution](#-operational-pipeline-execution)
-- [📈 Roadmap Scaling & Future Parity](#-roadmap-scaling--future-parity)
-- [📄 Governance & Licensing](#-governance--licensing)
+- [📂 Project Structure](#-project-structure)
+- [⚙️ Installation](#️-installation)
+- [🔐 Environment Variables](#-environment-variables)
+- [🗄️ Database Setup](#️-database-setup)
+- [▶️ Running the Project](#️-running-the-project)
+- [🚀 Future Improvements](#-future-improvements)
+- [📄 License](#-license)
 
 ---
 
@@ -91,13 +90,13 @@ To achieve this architecture, the entire application layer was rebuilt into clea
  ┌───────────────────────┐        ┌────────────────────────┐            ┌──────────────────────┐
  │ • Target Career Track │        │ • NewsAPI (Tech News)  │            │                      │
  │ • Recipient Email     │        │ • JSearch API (Jobs)   │            │  Historical Logs     │
- │ • SMTP App Password   │        │ • Raw Web Parsers      │            │  & Sent Digests      │
+ │ • SMTP App Password   │        │                        │            │  & Sent Digests      │
  └───────────┬───────────┘        └───────────┬────────────┘            └──────────┬───────────┘
              │                                │                                    │
-             │ (Pass Profile)                 │ (Fetch 168h Lookback)              │
+             │ (Pass Profile)                 │ (Default 168h window)              │
              ▼                                ▼                                    │
  ┌───────────────────────┐        ┌────────────────────────┐                       │
- │  app_interface.py     │───────►│  app/runner.py          │                       │
+ │  app_interface.py     │───────►│  app/runner.py         │                       │
  │  Initializes Context  │        │  Gathers Raw Payloads  │                       │
  └───────────────────────┘        └───────────┬────────────┘                       │
                                               │                                    │
@@ -124,8 +123,8 @@ To achieve this architecture, the entire application layer was rebuilt into clea
                     Yes│       No│                        Yes│       No│
                        ▼         ▼                           ▼         ▼
         ┌──────────────┐ ┌───────────────┐     ┌─────────────┐ ┌───────────────┐
-        │ Use Scraped  │ │ Inject Safety │     │ Save to DB  │ │ Skip Duplicate│
-        │ News Entries │ │ Mock Dict     │     │ Postgres    │ │ Entry Pass    │
+        │ Use Scraped  │ │ Log: No News  │     │ Save to DB  │ │ Skip Duplicate│
+        │ News Entries │ │ (no fake data)│     │ Postgres    │ │ Entry Pass    │
         └──────┬───────┘ └───────┬───────┘     └──────┬──────┘ └───────────────┘
                │                 │                    │
                └────────┬────────┘                    │ [Clean Deduplicated String]
@@ -156,8 +155,8 @@ To achieve this architecture, the entire application layer was rebuilt into clea
                         │                                        │
                         ▼ [semantically_relevant_news String]    │
            ┌───────────────────────────┐                         │
-           │ Fallback Capacity Check   │                         │
-           │ (Ensures Content Length)  │                         │
+           │ Empty? -> NO FRESH ITEMS  │                         │
+           │ (no fabricated fallback)  │                         │
            └────────────┬──────────────┘                         │
                         │                                        │
                         ▼ [Clean Filtered News Matrix]           │
@@ -177,16 +176,16 @@ To achieve this architecture, the entire application layer was rebuilt into clea
  │ GEMINI-3.5-FLASH INFRASTRUCTURE ENGINE                                 │                 │
  ├────────────────────────────────────────────────────────────────────────┤                 │
  │  Input Tokens Configured:  [ enriched_news_context + raw_jobs_text ]   │                 │
- │  Output Rules Constraint:  [ max_output_tokens=1048 ]                  │                 │
+ │  Output Rules Constraint:  [ max_output_tokens=2048 ]                  │                 │
  │  Performance Tuning parameters:                                        │                 │
  │  • thinking_config = {"thinking_budget": 0} -> Drops thought_signature │                 │
- │  • temperature = 0.7                         -> Assures Exactness      │                 │
+ │  • temperature = 0.2                         -> Assures Exactness      │                 │
  └──────────────────┬─────────────────────────────────────────────────────┘                 │
                     │                                                                       │
                     ▼ [Structured Plain Text Markdown Output]                               │
  ┌────────────────────────────────────────────────────────────────────────┐                 │
  │ Relational DB Cache Extraction                                         │                 │
- │ repo.create_tutorial_resource() -> Inserts items into Tutorial Table   │                 │
+ │ parse_upskill_item() -> saves Gemini's ITEM 1 skill to the DB table    │                 │
  └──────────────────┬─────────────────────────────────────────────────────┘                 │
                     │                                                                       │
                     ▼                                                                       │
@@ -211,28 +210,55 @@ To achieve this architecture, the entire application layer was rebuilt into clea
  │  🏁 PIPELINE TERMINATION: Terminal prints SUCCESS metrics & durations   │─────────────────┘
  └────────────────────────────────────────────────────────────────────────┘
 ==================================================================================================
+```
+
+If neither news nor jobs turn up anything new, the Gemini step is skipped and a short "No fresh items today" email is sent instead.
+
+---
+
 ## 📂 Project Structure
 
 ```text
 AI_NEWS_AGGREGATOR/
 │
-├── agents/              # Modular LLM prompt engineering and AI agent logic
-├── database/            # PostgreSQL models, database configuration, and repositories
-├── embeddings/          # Custom Gemini Embedding Bridge implementation
-├── scraper/             # Web scraping modules for news and job data ingestion
-├── services/            # Business logic (RAG pipeline, email delivery, utilities)
-├── assets/              # Screenshots, diagrams, and README images
-├── app_interface.py     # Streamlit dashboard and user interface
-├── main.py              # Main backend pipeline execution script
-├── requirements.txt     # Python project dependencies
-├── .env.example         # Example environment variables configuration
-└── README.md            # Project documentation
+├── app/
+│   ├── agent/
+│   │   └── digest_agent.py      # Gemini DigestAgent: writes the 3-item markdown dashboard
+│   ├── database/
+│   │   ├── connection.py        # SQLAlchemy engine (DATABASE_URL or POSTGRES_* variables)
+│   │   ├── models.py            # tech_news, tutorial_resources, job_openings, generated_digest_logs
+│   │   ├── repository.py        # All database reads/writes and deduplication checks
+│   │   └── create_tables.py     # Creates missing tables (--reset drops everything first)
+│   ├── services/
+│   │   ├── job_search.py        # JSearch (RapidAPI) job listings
+│   │   ├── rag_service.py       # ChromaDB vector store + GeminiEmbeddingBridge
+│   │   └── process_email.py     # HTML email rendering (EmailAgent) and Gmail SMTP delivery
+│   ├── runner.py                # NewsAPI ingestion into the tech_news table
+│   └── daily_runner.py          # run_daily_pipeline(): the end-to-end pipeline
+│
+├── docker/
+│   └── docker-compose.yml       # Local PostgreSQL 17
+├── assets/                      # Screenshots used in this README
+├── app_interface.py             # Streamlit dashboard
+├── main.py                      # CLI entry point
+├── check_db.py                  # Database connectivity / schema health check
+├── pyproject.toml               # Project metadata and dependencies (managed by uv)
+├── uv.lock                      # Locked dependency versions
+├── .env.example                 # Template for your .env file
+└── README.md
 ```
 
----
+The local ChromaDB store is created at `app/chroma_db/` at runtime and cleared at the start of every run.
+
 ---
 
-# ⚙ Installation
+# ⚙️ Installation
+
+### Prerequisites
+
+- Python **3.12+**
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (Python package and project manager)
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose (for the local PostgreSQL database)
 
 ## 1. Clone the Repository
 
@@ -243,78 +269,89 @@ cd AI_NEWS_AGGREGATOR
 
 > **Note:** Replace `<your-username>` with your actual GitHub username.
 
-## 2. Create a Virtual Environment
+## 2. Install Dependencies
 
 ```bash
-python -m venv .venv
+uv sync
 ```
 
-## 3. Activate the Virtual Environment
-
-### Windows (Command Prompt)
-
-```bash
-.venv\Scripts\activate
-```
-
-### Linux / macOS
-
-```bash
-source .venv/bin/activate
-```
-
-## 4. Install Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
----
-
-# 🗄️ Database Setup
-
-Create a PostgreSQL database for the application.
-
-```sql
-CREATE DATABASE ai_news_aggregator;
-```
+This creates a `.venv/` virtual environment in the project folder and installs the exact versions pinned in `uv.lock`. There is no need to create or activate a virtual environment by hand: prefix commands with `uv run` and they run inside it.
 
 ---
 
 # 🔐 Environment Variables
 
-Create a `.env` file in the project's root directory and add the following configuration:
+Copy the template and fill in your own values:
 
-```ini
-# Gemini API Configuration
-GEMINI_API_KEY=your_gemini_api_key
-
-# PostgreSQL Database
-DATABASE_URL=postgresql://postgres:your_password@localhost:5432/ai_news_aggregator
-
-# Email Configuration
-EMAIL_USER=your_email@gmail.com
-EMAIL_PASSWORD=your_16_character_google_app_password
+```bash
+cp .env.example .env
 ```
+
+| Variable | Required | Description |
+|---|---|---|
+| `GEMINI_API_KEY` | Yes | Google AI Studio key, used for Gemini generation and embeddings |
+| `NEWS_API_KEY` | Yes | [NewsAPI](https://newsapi.org) key for AI news ingestion |
+| `RAPIDAPI_KEY` | Yes | [RapidAPI](https://rapidapi.com) key with access to the JSearch API |
+| `EMAIL_USER` | Yes | Gmail address the digest is sent from (and delivered to) |
+| `EMAIL_PASSWORD` | Yes | 16-character Gmail **App Password** (see note below) |
+| `POSTGRES_USER` | No (default `postgres`) | Database user |
+| `POSTGRES_PASSWORD` | No (default `postgres`) | Database password |
+| `POSTGRES_DB` | No (default `AI_NEWS_AGGREGATOR`) | Database name |
+| `POSTGRES_HOST` | No (default `localhost`) | Database host |
+| `POSTGRES_PORT` | No (default `5432`) | Database port |
+| `DATABASE_URL` | No | Full connection URL, e.g. `postgresql://postgres:postgres@localhost:5432/AI_NEWS_AGGREGATOR`. If set, it is used instead of the `POSTGRES_*` variables |
+
+The `POSTGRES_*` values are read both by the application and by `docker/docker-compose.yml`, so the database container and the app always agree.
 
 > **⚠️ Security Note**
 >
-> Never use your regular Gmail password. Generate a **16-character App Password** from your Google Account after enabling **2-Step Verification**.
+> Never use your regular Gmail password. Generate a **16-character App Password** from your Google Account after enabling **2-Step Verification**. Never commit your `.env` file.
+
+---
+
+# 🗄️ Database Setup
+
+## 1. Start PostgreSQL
+
+```bash
+docker compose -f docker/docker-compose.yml up -d
+```
+
+This starts PostgreSQL 17 on port `5432` and creates the `AI_NEWS_AGGREGATOR` database using the `POSTGRES_*` values from your `.env` (or the defaults above). Data is kept in a Docker volume between restarts.
+
+## 2. Create the Tables
+
+```bash
+uv run python app/database/create_tables.py
+```
+
+This only creates tables that don't exist yet; existing data is never touched. To wipe the database and start over, add `--reset` (**this deletes all stored data**):
+
+```bash
+uv run python app/database/create_tables.py --reset
+```
+
+## 3. (Optional) Check the Connection
+
+```bash
+uv run python check_db.py
+```
 
 ---
 
 # ▶️ Running the Project
 
-## Run the Backend Pipeline
+## Run the Pipeline from the CLI
 
 ```bash
-python main.py
+uv run python main.py            # 168-hour (7-day) news lookback by default
+uv run python main.py 24         # custom news lookback window in hours
 ```
 
 ## Launch the Streamlit Dashboard
 
 ```bash
-streamlit run app_interface.py
+uv run streamlit run app_interface.py
 ```
 
 Once the server starts, open your browser and navigate to:
@@ -323,18 +360,20 @@ Once the server starts, open your browser and navigate to:
 http://localhost:8501
 ```
 
+If neither NewsAPI nor JSearch returns anything new, no dashboard is generated: you receive a short "No fresh items today" email instead of made-up content.
+
 ---
 
 # 🚀 Future Improvements
 
 - LangGraph orchestration
-- Docker support
 - Kubernetes deployment
 - Cloud PostgreSQL
 - Pinecone support
 - OAuth authentication
 - Scheduled daily digests
-- CI/CD
+- Database migrations (Alembic)
+- Automated tests and CI/CD
 
 ---
 

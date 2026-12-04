@@ -1,11 +1,13 @@
 import logging
 from datetime import datetime
 import os
+import re
+from typing import Optional
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from app.runner import run_scrapers
+from app.runner import run_scrapers, DEFAULT_LOOKBACK_HOURS
 from app.agent.digest_agent import DigestAgent  
 from app.services.process_email import send_digest_email
 
@@ -21,7 +23,66 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-def run_daily_pipeline(hours: int = 24, top_n: int = 10, field: str = "AI/ML Engineer") -> dict:
+# Marker passed to the DigestAgent when a data feed had nothing new, so it says so
+# instead of inventing content.
+NO_FRESH_ITEMS = "NO FRESH ITEMS TODAY"
+
+
+def build_no_fresh_items_notice(field: str) -> str:
+    """Markdown email body used when neither NewsAPI nor JSearch returned anything new."""
+    return (
+        "# 🎯 DAILY TECH CAREER & UPSKILL DASHBOARD\n\n"
+        "## 📭 No fresh items today\n\n"
+        f"No new AI news articles and no new **{field}** job openings were found since the last run, "
+        "so no dashboard was generated today.\n\n"
+        "The pipeline will check again on its next run."
+    )
+
+
+def _field_value(section: str, label: str) -> str:
+    """Return the text after '**Label**:' or '**Label:**' on its line, with markdown noise stripped."""
+    match = re.search(rf"\*\*{label}:?\*\*:?\s*(.*)", section, re.IGNORECASE)
+    return match.group(1).strip().strip("*_ ") if match else ""
+
+
+def parse_upskill_item(dashboard_markdown: str) -> Optional[dict]:
+    """
+    Extract ITEM 1 (Target Skill/Tool, Actionable Steps, Suggested Resource) from the
+    generated dashboard. Returns None if no target skill can be found.
+    """
+    # ITEM 1 runs from its heading line to the next markdown heading (or end of text).
+    heading = re.search(r"^.*ITEM 1\b.*$", dashboard_markdown, re.MULTILINE)
+    if not heading:
+        return None
+    rest = dashboard_markdown[heading.end():]
+    next_heading = re.search(r"^#{1,6}\s", rest, re.MULTILINE)
+    section = rest[: next_heading.start()] if next_heading else rest
+
+    skill = _field_value(section, r"Target Skill(?:\s*/\s*Tool)?")
+    if not skill:
+        return None
+
+    # Actionable steps: text on the label line plus any indented sub-bullets beneath it.
+    steps_lines = []
+    steps_match = re.search(r"\*\*Actionable Steps:?\*\*:?(.*?)(?=^\s*[-*]\s+\*\*|\Z)", section, re.DOTALL | re.MULTILINE | re.IGNORECASE)
+    if steps_match:
+        for line in steps_match.group(1).splitlines():
+            cleaned = line.strip().lstrip("-*• ").strip()
+            if cleaned:
+                steps_lines.append(cleaned)
+
+    resource = _field_value(section, "Suggested Resource")
+    quoted = re.search(r"['\"“‘](.+?)['\"”’]", resource)
+    search_phrase = quoted.group(1).strip() if quoted else resource
+
+    return {
+        "target_skill": skill,
+        "youtube_search_phrase": search_phrase or f"{skill} tutorial",
+        "actionable_steps": "\n".join(steps_lines),
+    }
+
+
+def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, field: str = "AI/ML Engineer") -> dict:
     start_time = datetime.now()
     logger.info("=" * 60)
     logger.info(f"Starting Personalized Career & Upskill Pipeline ({field})")
@@ -49,8 +110,8 @@ def run_daily_pipeline(hours: int = 24, top_n: int = 10, field: str = "AI/ML Eng
         # [Step 1/5] Gather fresh industry content via API and live jobs
         logger.info("\n[1/5] Gathering fresh industry content and job vectors...")
         
-        # EXTEND THE LOOKBACK WINDOW FOR NEWS TO 7 DAYS (168 hours)
-        scraping_results = run_scrapers(hours=168) or {}
+        # NewsAPI lookback window: whatever the caller passed (default 168h / 7 days)
+        scraping_results = run_scrapers(hours=hours) or {}
         
         # Extract the uniform tech_news dictionary array populated by the API runner
         raw_news_entries = scraping_results.get("tech_news", [])
@@ -60,14 +121,7 @@ def run_daily_pipeline(hours: int = 24, top_n: int = 10, field: str = "AI/ML Eng
             logger.info(f"💾 Generating local vector embeddings for {len(raw_news_entries)} articles in ChromaDB...")
             rag_matrix.add_articles_to_vector_store(raw_news_entries)
         else:
-            # Inject a safety mock dictionary structure so RAG has data if the API request runs dry
-            safety_mock = [{
-                "title": "Claude 3.7 Release", 
-                "url": "https://anthropic.com/claude", 
-                "description": "Anthropic releases Claude 3.7 Sonnet featuring native hybrid thinking modules.",
-                "source_platform": "Anthropic"
-            }]
-            rag_matrix.add_articles_to_vector_store(safety_mock)
+            logger.info("ℹ️ NewsAPI returned no articles for this window.")
 
         # WIRE UP YOUR LIVE JOB API DIRECTLY
         from app.services.job_search import fetch_fresh_jobs
@@ -90,9 +144,9 @@ def run_daily_pipeline(hours: int = 24, top_n: int = 10, field: str = "AI/ML Eng
                 logger.info(f"⏩ Skipping duplicate job posting: {job.get('title')} at {job.get('company')}")
         
         if not unique_live_jobs:
-            logger.info("ℹ️ No new un-indexed jobs detected via API. Sourcing last safety block.")
-            raw_jobs_text = "Title: Junior AI/ML Engineer, Company: Scale AI, Link: https://scale.com/careers, Description: Work on cutting-edge LLM alignment."
-            jobs_count = 1
+            logger.info("ℹ️ No new un-indexed jobs detected via API.")
+            raw_jobs_text = NO_FRESH_ITEMS
+            jobs_count = 0
         else:
             logger.info(f"✓ Successfully processed {len(unique_live_jobs)} fresh deduplicated job matches!")
             raw_jobs_text = "\n".join([f"Title: {j['title']}, Company: {j['company']}, Link: {j['url']}, Description: {j['description']}" for j in unique_live_jobs])
@@ -100,17 +154,16 @@ def run_daily_pipeline(hours: int = 24, top_n: int = 10, field: str = "AI/ML Eng
 
         # --- RUN SEMANTIC VECTOR SEARCH AGAINST CHROMADB ---
         logger.info(f"🔍 Running semantic query vector search against ChromaDB index for: '{field}'...")
-        semantically_relevant_news = rag_matrix.retrieve_relevant_context(target_field=field, limit=5)
-        
-        # --- FIXED: FALLBACK VERIFICATION CLAUSE IF RAG DATA POOL IS EMPTY ---
-        if not semantically_relevant_news or len(semantically_relevant_news.strip()) < 15:
-            logger.info("ℹ️ RAG search returned empty or partial cache noise. Injecting rich tech fallback context matrix.")
-            semantically_relevant_news = (
-                "Source: Anthropic Research\n"
-                "Link: https://www.anthropic.com/research\n"
-                "Title: Model Context Protocol (MCP) Integration & AI Safety Engineering\n"
-                "Description: Anthropic introduces MCP, an open standard enabling clean tool orchestration workflows and secure data abstraction boundaries. Additionally, novel alignment primitives establish algorithmic 'off switches' to safely isolate hazardous dual-use reasoning capabilities without degrading general utility performance metrics.\n---"
-            )
+        semantically_relevant_news = (
+            rag_matrix.retrieve_relevant_context(target_field=field, limit=5) if raw_news_entries else ""
+        )
+
+        # No fabricated fallback: if retrieval found nothing, the digest says so.
+        has_news = bool(semantically_relevant_news and semantically_relevant_news.strip())
+        has_jobs = bool(unique_live_jobs)
+        if not has_news:
+            logger.info("ℹ️ No relevant news context available for this run.")
+            semantically_relevant_news = NO_FRESH_ITEMS
 
         results["scraping"] = {
             "tech_articles_found": len(raw_news_entries),
@@ -125,53 +178,57 @@ def run_daily_pipeline(hours: int = 24, top_n: int = 10, field: str = "AI/ML Eng
         results["processing"]["jobs"] = {"processed": jobs_count, "unavailable": 0}
         
         # [Step 4/5] Generate your customized 3-item dashboard text using Gemini
-        logger.info("\n[4/5] Spawning Gemini DigestAgent to compile the 3-item career roadmap...")
-        
-        # Query database to build dynamic prompt exclusion filters based on sent history logs
-        historical_digests = repo.get_historical_digests(limit=5)
-        exclusion_clause = ""
-        if historical_digests:
-            exclusion_clause = f"\n\nCRITICAL CONTEXT DEDUPLICATION VARIETY CONSTRAINTS:\n"
-            exclusion_clause += "- Do NOT repeat the exact upskill suggestions or specific formatting architectures used in recent daily pipeline cycles."
-            
-        # Ingest only the semantically curated context output rather than raw messy data dumps
-        enriched_news_context = semantically_relevant_news + exclusion_clause
+        generated = has_news or has_jobs
+        if not generated:
+            # Nothing new on either feed: send an honest notice instead of a generated digest.
+            logger.info("\n[4/5] No fresh news or jobs this run. Skipping Gemini and sending a notice.")
+            dashboard_content = build_no_fresh_items_notice(field)
+            results["digests"] = {"processed": 0, "failed": 0, "total": 0, "no_fresh_items": True}
+        else:
+            logger.info("\n[4/5] Spawning Gemini DigestAgent to compile the 3-item career roadmap...")
 
-        agent = DigestAgent()
-        
-        # --- SAFE OVERRIDE FOR STABLE PARAMETERS AND 1048 TOKEN LIMIT ---
-        # If your DigestAgent has an internal config property exposed, we apply the rules here.
-        if hasattr(agent, 'config') and isinstance(agent.config, dict):
-            agent.config["max_output_tokens"] = 1048
-            agent.config["thinking_config"] = {"thinking_budget": 0}
-            
-        dashboard_content = agent.generate_career_dashboard(
-            raw_tech_news=enriched_news_context,
-            raw_job_listings=raw_jobs_text,
-            field=field
-        )
-        
-        results["digests"] = {"processed": 1, "failed": 0, "total": 1}
-        logger.info("✓ 3-Item Daily Dashboard generated successfully by Gemini.")
-        
-        # Parse and log generated elements into the Tutorial database tracking table
-        try:
-            generated_lines = dashboard_content.lower()
-            extracted_skill = "Model Context Protocol (MCP)" if "protocol" in generated_lines or "mcp" in generated_lines else "Advanced AI Engineering"
-            
-            # Persist the extracted upskill target track into our Tutorial Table
-            repo.create_tutorial_resource(
-                target_skill=extracted_skill,
-                youtube_search_phrase=f"Model Context Protocol {extracted_skill} tutorial and building custom tools",
-                actionable_steps="Review custom tool-calling orchestrations and framework integrations."
+            # Query database to build dynamic prompt exclusion filters based on sent history logs
+            historical_digests = repo.get_historical_digests(limit=5)
+            exclusion_clause = ""
+            if historical_digests:
+                exclusion_clause = f"\n\nCRITICAL CONTEXT DEDUPLICATION VARIETY CONSTRAINTS:\n"
+                exclusion_clause += "- Do NOT repeat the exact upskill suggestions or specific formatting architectures used in recent daily pipeline cycles."
+
+            # Ingest only the semantically curated context output rather than raw messy data dumps
+            enriched_news_context = semantically_relevant_news + exclusion_clause
+
+            agent = DigestAgent()
+
+            # --- SAFE OVERRIDE FOR STABLE PARAMETERS AND 1048 TOKEN LIMIT ---
+            # If your DigestAgent has an internal config property exposed, we apply the rules here.
+            if hasattr(agent, 'config') and isinstance(agent.config, dict):
+                agent.config["max_output_tokens"] = 1048
+                agent.config["thinking_config"] = {"thinking_budget": 0}
+
+            dashboard_content = agent.generate_career_dashboard(
+                raw_tech_news=enriched_news_context,
+                raw_job_listings=raw_jobs_text,
+                field=field
             )
-        except Exception as cache_err:
-            logger.warning(f"Failed to append upskill elements to relational table layer: {cache_err}")
-        
+
+            results["digests"] = {"processed": 1, "failed": 0, "total": 1}
+            logger.info("✓ 3-Item Daily Dashboard generated successfully by Gemini.")
+
+            # Record the upskill suggestion Gemini actually made (ITEM 1) in tutorial_resources
+            try:
+                upskill = parse_upskill_item(dashboard_content)
+                if upskill:
+                    repo.create_tutorial_resource(**upskill)
+                    logger.info(f"📚 Logged upskill target: {upskill['target_skill']}")
+                else:
+                    logger.warning("Could not find a 'Target Skill/Tool' line in ITEM 1; nothing written to tutorial_resources.")
+            except Exception as cache_err:
+                logger.warning(f"Failed to append upskill elements to relational table layer: {cache_err}")
+
         # [Step 5/5] Send out the email dashboard
         logger.info("\n[5/5] Dispatching styled email dashboard to your inbox...")
         
-        email_user_target = os.getenv("EMAIL_USER", "syde967aafn@gmail.com")
+        email_user_target = os.getenv("EMAIL_USER", "")
         email_result = send_digest_email(dashboard_content=dashboard_content, field=field)
         results["email"] = email_result
         
@@ -179,13 +236,14 @@ def run_daily_pipeline(hours: int = 24, top_n: int = 10, field: str = "AI/ML Eng
             logger.info("✓ Personalized dashboard pipeline completed cleanly!")
             results["success"] = True
             
-            # --- TRANSACT THE FULL DISPATCHED LOG INTO POSTGRESQL ---
-            repo.log_generated_digest(
-                user_email=email_user_target,
-                target_field=field,
-                full_markdown_content=dashboard_content
-            )
-            logger.info("✅ Dispatched dashboard logged cleanly to generated_digest_logs table.")
+            # Only real generated digests are logged; the notice would skew the variety history.
+            if generated:
+                repo.log_generated_digest(
+                    user_email=email_user_target,
+                    target_field=field,
+                    full_markdown_content=dashboard_content
+                )
+                logger.info("✅ Dispatched dashboard logged cleanly to generated_digest_logs table.")
         else:
             logger.error(f"✗ Failed to send email: {email_result.get('error', 'Unknown email dispatch error')}")
             
@@ -211,5 +269,5 @@ def run_daily_pipeline(hours: int = 24, top_n: int = 10, field: str = "AI/ML Eng
     return results
 
 if __name__ == "__main__":
-    result = run_daily_pipeline(hours=24, top_n=10, field="AI/ML Engineer")
+    result = run_daily_pipeline(top_n=10, field="AI/ML Engineer")
     exit(0 if result["success"] else 1)
