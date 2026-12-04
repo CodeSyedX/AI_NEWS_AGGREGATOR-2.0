@@ -230,6 +230,7 @@ AI_NEWS_AGGREGATOR/
 │   │   ├── repository.py        # All database reads/writes and deduplication checks
 │   │   ├── create_tables.py     # Creates missing tables (--reset drops everything first)
 │   │   ├── migrate.py           # Applies migrations/*.sql in order (Supabase only)
+│   │   ├── set_cron_secret.py   # Stores INTERNAL_SECRET in Supabase Vault for the pg_cron job
 │   │   └── migrations/          # Numbered SQL migrations: user_profiles, user_id columns, RLS policies
 │   ├── services/
 │   │   ├── job_search.py        # JSearch (RapidAPI) job listings
@@ -245,6 +246,9 @@ AI_NEWS_AGGREGATOR/
 │   ├── src/pages/               # Landing, AuthCallback, Onboarding, Dashboard, Profile
 │   ├── src/components/          # HeroMesh (3D), GlassCard, Sidebar, AuroraBackground, …
 │   └── .env.example             # VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
+├── supabase/
+│   ├── config.toml              # Supabase CLI config (verify_jwt off for the cron-called function)
+│   └── functions/send-scheduled-digests/index.ts  # Edge Function: finds due users, calls the backend
 ├── docker/
 │   └── docker-compose.yml       # Local PostgreSQL 17
 ├── assets/                      # Screenshots used in this README
@@ -304,6 +308,7 @@ cp .env.example .env
 | `RAPIDAPI_KEY` | Yes | [RapidAPI](https://rapidapi.com) key with access to the JSearch API |
 | `RESEND_API_KEY` | Yes | API key from [resend.com](https://resend.com/api-keys); every digest is sent through Resend |
 | `RESEND_FROM_EMAIL` | No | Sender, e.g. `Prepwise Intel <digest@yourdomain.com>`, on a domain verified in Resend. Defaults to the test sender `onboarding@resend.dev` (see note below) |
+| `INTERNAL_SECRET` | Scheduled digests | Random 32+ character secret shared by pg_cron, the Edge Function and `/api/internal/run-scheduled-digests` (see [Scheduled Digests](#scheduled-digests)) |
 | `DIGEST_TO_EMAIL` | CLI / Streamlit | Where those digests are delivered. The web app sends to each user's `digest_email` instead |
 | `POSTGRES_USER` | No (default `postgres`) | Database user |
 | `POSTGRES_PASSWORD` | No (default `postgres`) | Database password |
@@ -429,13 +434,55 @@ Requests carry the user's Supabase access token. The backend verifies it against
 
 ---
 
+## Scheduled Digests
+
+Each user picks a daily `schedule_time` and `timezone` during onboarding. Delivery runs like this:
+
+```
+pg_cron (every 5 min) ──► Edge Function send-scheduled-digests ──► FastAPI /api/internal/run-scheduled-digests ──► pipeline ──► Resend
+                          (finds active users whose local time     (X-Internal-Key auth; runs queue one
+                           is within 5 min after schedule_time)     at a time)
+```
+
+The pipeline is Python, so the Edge Function only decides *who* is due and asks the backend to run them. **The backend must therefore be reachable from the internet.** `localhost` is not: while developing, expose it with a tunnel, for example `cloudflared tunnel --url http://localhost:8000`, and use the HTTPS URL it prints as `FASTAPI_URL`.
+
+**One-time setup:**
+
+```bash
+# 1. Database: pg_cron + pg_net, and the 5-minute job (migrations 005 and 006)
+uv run python app/database/migrate.py
+
+# 2. Put INTERNAL_SECRET (from .env) in Supabase Vault, where the cron job reads it
+uv run python app/database/set_cron_secret.py
+
+# 3. Supabase CLI (Supabase doesn't support `npm install -g supabase`; use npx)
+npx supabase login
+npx supabase link --project-ref dcuqbwmifkdiklsrwmlf
+
+# 4. Function secrets: the same INTERNAL_SECRET, and where the backend is reachable
+npx supabase secrets set INTERNAL_SECRET=<value from .env> FASTAPI_URL=https://<your-public-backend-url>
+
+# 5. Deploy (verify_jwt is off in supabase/config.toml: the function checks X-Internal-Key itself)
+npx supabase functions deploy send-scheduled-digests --no-verify-jwt
+```
+
+Keep the backend running (`uv run uvicorn app.api.main:app --port 8000`) with `RESEND_API_KEY` and `INTERNAL_SECRET` set. Every 5 minutes the function logs `triggered / skipped / failed` (Supabase Dashboard → Edge Functions → Logs).
+
+- **Change the secret:** update `.env`, rerun `set_cron_secret.py`, rerun `npx supabase secrets set INTERNAL_SECRET=...`, and restart the backend.
+- **Stop scheduling:** run `SELECT cron.unschedule('send-scheduled-digests');` in the SQL editor.
+- **Job history:** `SELECT * FROM cron.job_run_details ORDER BY start_time DESC LIMIT 20;` and `SELECT * FROM net._http_response ORDER BY created DESC LIMIT 20;`
+
+No service-role key is stored in the database or in `.env`: Supabase injects it into the Edge Function automatically.
+
+---
+
 # 🚀 Future Improvements
 
 - LangGraph orchestration
 - Kubernetes deployment
 - Cloud PostgreSQL
 - Pinecone support
-- Scheduled daily digests (the web app stores each user's `schedule_time`; nothing triggers runs on it yet)
+- Host the backend publicly so scheduled digests run without a tunnel
 - Database migrations (Alembic)
 - Automated tests and CI/CD
 

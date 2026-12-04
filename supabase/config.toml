@@ -1,0 +1,6 @@
+# Supabase CLI config, used only to deploy Edge Functions (`supabase functions deploy`).
+project_id = "dcuqbwmifkdiklsrwmlf"
+
+[functions.send-scheduled-digests]
+# Called by pg_cron, which sends X-Internal-Key rather than a user JWT; the function checks it.
+verify_jwt = false

@@ -106,3 +106,7 @@ app/google-service-account.json
 
 # Local vector store (regenerated on each run)
 app/chroma_db/
+
+# Supabase CLI local state (created by `supabase link`)
+supabase/.temp/
+supabase/.branches/

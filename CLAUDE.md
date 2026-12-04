@@ -16,6 +16,8 @@ docker compose -f docker/docker-compose.yml up -d          # Postgres 17 on :543
 uv run python app/database/create_tables.py                # Create missing tables only (non-destructive); enables RLS on Supabase
 uv run python app/database/create_tables.py --reset        # DROP all tables + data, then recreate
 uv run python app/database/migrate.py                      # Supabase only: apply pending SQL migrations (--status, --reapply, --mark-applied)
+uv run python app/database/set_cron_secret.py              # Copy INTERNAL_SECRET from .env into Supabase Vault (read by the pg_cron job)
+npx supabase functions deploy send-scheduled-digests --no-verify-jwt   # Deploy the scheduler Edge Function (after `npx supabase login` + `link`)
 uv run python check_db.py                                  # Connectivity / schema / dedup write health check
 uv run python main.py [hours] [top_n]                      # Full pipeline from CLI (hours default 168; field fixed to "AI/ML Engineer")
 uv run streamlit run app_interface.py                      # UI on http://localhost:8501
@@ -59,7 +61,8 @@ The live pipeline is `app/daily_runner.py::run_daily_pipeline(hours=168, top_n, 
 - **Backend auth:** this Supabase project signs user JWTs with **ES256**, so `verify_supabase_token` validates against the JWKS at `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (cached 10 min, refetched on unknown `kid`), checking audience `authenticated` and issuer `{SUPABASE_URL}/auth/v1`. `SUPABASE_JWT_SECRET` is only used for HS256 tokens and is empty here. The algorithm is pinned per token to an allow-list; never accept `none` or let the header choose freely.
 - **`POST /api/run-digest`** loads the caller's profile (404 if none, 409 if `is_active` is false) and runs `run_daily_pipeline(user_id=sub, field=career_role, recipient_email=digest_email, recipient_name=<Google name>)` in a worker thread, returning 202 immediately. A process-wide lock allows **one run at a time** (409 otherwise), because every run clears and rebuilds the shared ChromaDB store. The lock is per process, so with several uvicorn workers that guarantee breaks; a real queue is needed before scaling out.
 - `send_digest_email` / `run_daily_pipeline` take optional `recipient_email` / `recipient_name`; when omitted (CLI) the digest goes to `DIGEST_TO_EMAIL`. The result dict's `recipient` is what gets logged.
-- **Not built yet:** nothing triggers runs at a user's `schedule_time` (it is stored and displayed only); "Recent Digests" is a placeholder; "Delete Account" deletes the `user_profiles` row and signs out, but the `auth.users` record remains (deleting it needs the service-role key server-side); the Settings nav item is a placeholder.
+- **Scheduled digests:** pg_cron job `send-scheduled-digests` (migration 006, every 5 min) calls the Edge Function `supabase/functions/send-scheduled-digests` with `X-Internal-Key` read from **Vault** (`internal_secret`). The function (service-role client, injected by Supabase) selects active profiles whose local time is in `[schedule_time, +5 min)` (wraps midnight) and POSTs each `user_id` to `{FASTAPI_URL}/api/internal/run-scheduled-digests`. That endpoint has no JWT: it checks `X-Internal-Key` against `INTERNAL_SECRET` with `hmac.compare_digest` (503 if unset), looks up the profile and the Google name from `auth.users`, and starts a run that **waits** for the pipeline lock (user-triggered runs still get 409); a user already queued gets `already_queued`. **Never put a key in a migration file**: secrets live in `.env`, Vault and function secrets only. pg_net's function is `net.http_post` (not `extensions.`). The backend must be publicly reachable (tunnel while local); the function cannot reach `localhost`. A missed cron tick means that day's digest is skipped (no catch-up, no per-day dedup column).
+- **Not built yet:** "Recent Digests" is a placeholder; "Delete Account" deletes the `user_profiles` row and signs out, but the `auth.users` record remains (deleting it needs the service-role key server-side); the Settings nav item is a placeholder.
 
 ### No fabricated content
 
@@ -81,6 +84,8 @@ Setup order on a new Supabase database:
    - `002_add_user_id_columns.sql`: on the 4 pipeline tables, adds `user_id` if missing, FK `<table>_user_id_fkey` to `auth.users` (`ON DELETE CASCADE`) and index `idx_<table>_user_id`. **Idempotent** (it must be: `create_tables.py` may already have added the column).
    - `003_user_profiles_updated_at_and_delete_policy.sql`: `public.set_updated_at()` (pinned `search_path`) + `BEFORE UPDATE` trigger on `user_profiles`, and the DELETE own-row policy.
    - `004_grant_user_profiles_to_authenticated.sql`: `GRANT SELECT, INSERT, UPDATE, DELETE` on `user_profiles` to `authenticated` (not `anon`).
+   - `005_enable_pg_cron_and_net.sql`: `pg_net`, `pg_cron`.
+   - `006_schedule_digest_cron.sql`: the 5-minute `cron.schedule` job (idempotent by job name). Then run `set_cron_secret.py`.
 
 **Table grants are separate from RLS.** In this project, tables created as `postgres` give `anon`/`authenticated` only REFERENCES/TRIGGER/TRUNCATE by default, so a table the frontend reads through the Data API needs an explicit `GRANT ... TO authenticated` migration, or every request fails with `permission denied for table <name>` before RLS runs. That error is a missing GRANT, not a missing JWT or policy. Grant only what the browser needs; the pipeline tables are intentionally not granted.
 
@@ -103,6 +108,7 @@ app/
   daily_runner.py                 # run_daily_pipeline, NO_FRESH_ITEMS, parse_upskill_item
   api/main.py                     # FastAPI: JWT auth, /api/run-digest, /api/me/profile, /api/health
 frontend/                         # React + Vite web app (see 'Web app' above)
+supabase/functions/send-scheduled-digests/  # Deno Edge Function for scheduled runs; supabase/config.toml
 docker/docker-compose.yml
 app_interface.py  main.py  check_db.py  .env.example
 ```

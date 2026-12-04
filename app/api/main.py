@@ -8,22 +8,29 @@ Auth: the frontend sends the user's Supabase access token as `Authorization: Bea
 Supabase signs user tokens with an asymmetric key (ES256/RS256) published at
 {SUPABASE_URL}/auth/v1/.well-known/jwks.json; tokens are verified against that key set.
 Projects still on the legacy shared secret issue HS256 tokens, verified with SUPABASE_JWT_SECRET.
+
+Scheduled digests: pg_cron → Supabase Edge Function (send-scheduled-digests) → POST
+/api/internal/run-scheduled-digests, authenticated with the shared X-Internal-Key header
+(INTERNAL_SECRET) instead of a user JWT.
 """
 import asyncio
+import hmac
 import logging
 import os
 import threading
 import time
+import uuid
 from typing import Any, Optional
 
 import requests
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import jwt
 from jose.exceptions import ExpiredSignatureError, JWTClaimsError, JWTError
+from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.database.connection import engine
@@ -33,6 +40,7 @@ logger = logging.getLogger("prepwise.api")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_JWT_SECRET = os.getenv("SUPABASE_JWT_SECRET", "").strip()
+INTERNAL_SECRET = os.getenv("INTERNAL_SECRET", "").strip()
 JWT_AUDIENCE = "authenticated"
 ASYMMETRIC_ALGORITHMS = {"ES256", "RS256"}
 
@@ -153,6 +161,16 @@ def fetch_profile(user_id: str) -> Optional[dict[str, Any]]:
     return dict(row) if row else None
 
 
+def fetch_user_name(user_id: str) -> Optional[str]:
+    """Display name from the Google sign-in metadata (for runs with no user JWT at hand)."""
+    with engine.connect() as conn:
+        meta = conn.execute(
+            text("SELECT raw_user_meta_data FROM auth.users WHERE id = :id"), {"id": user_id}
+        ).scalar()
+    meta = meta or {}
+    return meta.get("full_name") or meta.get("name")
+
+
 # --------------------------------------------------------------------------- #
 # Pipeline runs
 # --------------------------------------------------------------------------- #
@@ -162,7 +180,29 @@ _pipeline_lock = threading.Lock()
 _background_tasks: set[asyncio.Task] = set()
 
 
+# User ids with a scheduled run waiting or running, so a retried cron call can't queue a user twice.
+_scheduled_pending: set[str] = set()
+_scheduled_pending_guard = threading.Lock()
+
+
+def _run_scheduled_waiting(user_id: str, field: str, recipient_email: str, recipient_name: Optional[str]) -> None:
+    """Scheduled runs queue behind any run in progress instead of being rejected."""
+    try:
+        _pipeline_lock.acquire()
+        _run_pipeline_locked(user_id, field, recipient_email, recipient_name)  # releases the lock
+    finally:
+        with _scheduled_pending_guard:
+            _scheduled_pending.discard(user_id)
+
+
+def _start_background(fn, *args) -> None:
+    task = asyncio.create_task(asyncio.to_thread(fn, *args))
+    _background_tasks.add(task)  # keep a reference so the task isn't garbage-collected mid-run
+    task.add_done_callback(_background_tasks.discard)
+
+
 def _run_pipeline_locked(user_id: str, field: str, recipient_email: str, recipient_name: Optional[str]) -> None:
+    """Run the pipeline; the caller must already hold _pipeline_lock, which this releases."""
     try:
         from app.daily_runner import run_daily_pipeline  # heavy import (chromadb, genai): load on first run
 
@@ -212,15 +252,63 @@ async def run_digest(claims: dict = Depends(current_user)) -> dict[str, str]:
     metadata = claims.get("user_metadata") or {}
     recipient_name = metadata.get("full_name") or metadata.get("name")
     try:
-        task = asyncio.create_task(
-            asyncio.to_thread(
-                _run_pipeline_locked, user_id, profile["career_role"], profile["digest_email"], recipient_name
-            )
+        _start_background(
+            _run_pipeline_locked, user_id, profile["career_role"], profile["digest_email"], recipient_name
         )
     except Exception:
         _pipeline_lock.release()  # the worker never started, so it can't release the lock itself
         raise
-    _background_tasks.add(task)  # keep a reference so the task isn't garbage-collected mid-run
-    task.add_done_callback(_background_tasks.discard)
 
+    return {"status": "queued", "user_id": user_id}
+
+
+# --------------------------------------------------------------------------- #
+# Internal (server-to-server) trigger for scheduled digests
+# --------------------------------------------------------------------------- #
+def require_internal_key(x_internal_key: Optional[str] = Header(default=None)) -> None:
+    if not INTERNAL_SECRET:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Scheduled runs are not configured on the server.")
+    # Constant-time comparison so the secret can't be recovered byte by byte from timings.
+    if not x_internal_key or not hmac.compare_digest(x_internal_key.encode(), INTERNAL_SECRET.encode()):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid internal key.")
+
+
+class ScheduledRunRequest(BaseModel):
+    user_id: str
+    trigger: str = "scheduled"
+
+
+@app.post(
+    "/api/internal/run-scheduled-digests",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_internal_key)],
+)
+async def run_scheduled_digest(body: ScheduledRunRequest) -> dict[str, str]:
+    try:
+        user_id = str(uuid.UUID(body.user_id))
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "user_id must be a UUID.")
+
+    profile = await asyncio.to_thread(fetch_profile, user_id)
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No profile for that user.")
+    if not profile["is_active"]:
+        raise HTTPException(status.HTTP_409_CONFLICT, "That user's digest is paused.")
+    if not os.getenv("RESEND_API_KEY", "").strip():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Email delivery is not configured on the server.")
+
+    with _scheduled_pending_guard:
+        if user_id in _scheduled_pending:
+            return {"status": "already_queued", "user_id": user_id}
+        _scheduled_pending.add(user_id)
+    try:
+        recipient_name = await asyncio.to_thread(fetch_user_name, user_id)
+        _start_background(
+            _run_scheduled_waiting, user_id, profile["career_role"], profile["digest_email"], recipient_name
+        )
+    except Exception:
+        with _scheduled_pending_guard:
+            _scheduled_pending.discard(user_id)
+        raise
+    logger.info("Scheduled digest queued for %s (trigger=%s)", user_id, body.trigger)
     return {"status": "queued", "user_id": user_id}

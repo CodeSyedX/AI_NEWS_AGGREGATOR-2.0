@@ -7,7 +7,7 @@ import { useProfile } from '../hooks/useProfile'
 import { useToast } from '../hooks/useToast'
 import { runDigest } from '../lib/api'
 import { pageVariants, staggerContainer, tapScale } from '../lib/motion'
-import { formatDate, formatTime } from '../lib/profileFields'
+import { formatDate, formatScheduleTime } from '../lib/profileFields'
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -35,7 +35,7 @@ export default function Dashboard() {
       ),
       hint: profile.is_active ? 'Delivering on schedule' : 'Paused',
     },
-    { label: 'Next Run', value: formatTime(profile.schedule_time), hint: profile.timezone },
+    { label: 'Next Run', value: formatScheduleTime(profile.schedule_time, profile.timezone), hint: 'Daily, in ' + profile.timezone },
     { label: 'Career Role', value: profile.career_role, hint: `Sent to ${profile.digest_email}` },
     { label: 'Member Since', value: formatDate(profile.created_at), hint: 'Welcome aboard' },
   ]
