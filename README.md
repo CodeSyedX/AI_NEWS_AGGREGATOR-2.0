@@ -228,14 +228,22 @@ AI_NEWS_AGGREGATOR/
 │   │   ├── connection.py        # SQLAlchemy engine (DATABASE_URL or POSTGRES_* variables)
 │   │   ├── models.py            # tech_news, tutorial_resources, job_openings, generated_digest_logs
 │   │   ├── repository.py        # All database reads/writes and deduplication checks
-│   │   └── create_tables.py     # Creates missing tables (--reset drops everything first)
+│   │   ├── create_tables.py     # Creates missing tables (--reset drops everything first)
+│   │   ├── migrate.py           # Applies migrations/*.sql in order (Supabase only)
+│   │   └── migrations/          # Numbered SQL migrations: user_profiles, user_id columns, RLS policies
 │   ├── services/
 │   │   ├── job_search.py        # JSearch (RapidAPI) job listings
 │   │   ├── rag_service.py       # ChromaDB vector store + GeminiEmbeddingBridge
 │   │   └── process_email.py     # HTML email rendering (EmailAgent) and Gmail SMTP delivery
+│   ├── api/
+│   │   └── main.py              # FastAPI backend for the web app (/api/run-digest, /api/me/profile)
 │   ├── runner.py                # NewsAPI ingestion into the tech_news table
 │   └── daily_runner.py          # run_daily_pipeline(): the end-to-end pipeline
 │
+├── frontend/                    # React + Vite web app (Supabase Google sign-in, onboarding, dashboard)
+│   ├── src/pages/               # Landing, AuthCallback, Onboarding, Dashboard, Profile
+│   ├── src/components/          # HeroMesh (3D), GlassCard, Sidebar, AuroraBackground, …
+│   └── .env.example             # VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
 ├── docker/
 │   └── docker-compose.yml       # Local PostgreSQL 17
 ├── assets/                      # Screenshots used in this README
@@ -259,6 +267,7 @@ The local ChromaDB store is created at `app/chroma_db/` at runtime and cleared a
 - Python **3.12+**
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) (Python package and project manager)
 - [Docker](https://docs.docker.com/get-docker/) with Docker Compose (for the local PostgreSQL database)
+- [Node.js](https://nodejs.org) 20+ (only for the web app in `frontend/`)
 
 ## 1. Clone the Repository
 
@@ -299,6 +308,9 @@ cp .env.example .env
 | `POSTGRES_DB` | No (default `AI_NEWS_AGGREGATOR`) | Database name |
 | `POSTGRES_HOST` | No (default `localhost`) | Database host |
 | `POSTGRES_PORT` | No (default `5432`) | Database port |
+| `SUPABASE_URL` | Web app only | `https://<project-ref>.supabase.co`, used to verify sign-in tokens |
+| `SUPABASE_ANON_KEY` | No | Supabase publishable key (the frontend's `.env` uses the same value) |
+| `SUPABASE_JWT_SECRET` | No | Only for Supabase projects still issuing legacy HS256 tokens |
 | `DATABASE_URL` | No | Full connection URL, e.g. `postgresql://postgres:postgres@localhost:5432/AI_NEWS_AGGREGATOR`. If set, it is used instead of the `POSTGRES_*` variables |
 
 The `POSTGRES_*` values are read both by the application and by `docker/docker-compose.yml`, so the database container and the app always agree.
@@ -373,6 +385,44 @@ http://localhost:8501
 
 If neither NewsAPI nor JSearch returns anything new, no dashboard is generated: you receive a short "No fresh items today" email instead of made-up content.
 
+## Run the Web App (React + FastAPI)
+
+The web app lets people sign in with Google, set their digest preferences, and trigger a digest that is emailed to them. It needs Supabase as the database (see [Apply the Migrations](#3-apply-the-migrations-supabase-only)) and [Node.js](https://nodejs.org) 20+.
+
+**One-time Supabase setup** (Dashboard → Authentication):
+
+1. **Sign In / Providers → Google**: enable it and paste a Google OAuth client ID and secret ([Google Cloud Console](https://console.cloud.google.com/apis/credentials) → OAuth client ID → Web application). In Google, add the callback URL Supabase shows you as an *Authorized redirect URI*.
+2. **URL Configuration**: set *Site URL* to `http://localhost:5173` and add `http://localhost:5173/auth/callback` to *Redirect URLs*.
+
+**One-time frontend setup:**
+
+```bash
+cd frontend
+npm install
+cp .env.example .env      # then fill in VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
+```
+
+**Run both** (two terminals):
+
+```bash
+# Terminal 1 (backend)
+uv run uvicorn app.api.main:app --reload --port 8000
+
+# Terminal 2 (frontend)
+cd frontend && npm run dev
+```
+
+The frontend runs on http://localhost:5173 and proxies `/api/*` to the backend on `:8000`.
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `GET /api/health` | — | Liveness check |
+| `GET /api/me/profile` | Bearer | The caller's `user_profiles` row |
+| `POST /api/run-digest` | Bearer | Queue a pipeline run for the caller: their `career_role` as the topic, emailed to their `digest_email`. Returns `202 {"status": "queued"}`; `409` if a run is already in progress |
+
+Requests carry the user's Supabase access token. The backend verifies it against Supabase's public signing keys (ES256), so no JWT secret is needed; `SUPABASE_JWT_SECRET` is only used if a project still issues legacy HS256 tokens. Digests are sent from the `EMAIL_USER` Gmail account, so the pipeline variables above are still required.
+
+
 ---
 
 # 🚀 Future Improvements
@@ -381,8 +431,7 @@ If neither NewsAPI nor JSearch returns anything new, no dashboard is generated: 
 - Kubernetes deployment
 - Cloud PostgreSQL
 - Pinecone support
-- OAuth authentication
-- Scheduled daily digests
+- Scheduled daily digests (the web app stores each user's `schedule_time`; nothing triggers runs on it yet)
 - Database migrations (Alembic)
 - Automated tests and CI/CD
 

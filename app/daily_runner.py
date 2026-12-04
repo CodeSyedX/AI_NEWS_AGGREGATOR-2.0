@@ -83,10 +83,13 @@ def parse_upskill_item(dashboard_markdown: str) -> Optional[dict]:
 
 
 def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, field: str = "AI/ML Engineer",
-                       user_id: Optional[str] = None) -> dict:
+                       user_id: Optional[str] = None, recipient_email: Optional[str] = None,
+                       recipient_name: Optional[str] = None) -> dict:
     """
     Run the full pipeline. user_id is the Supabase auth.users id that owns every row written
     in this run; optional (rows get NULL) until the frontend passes a real user ID.
+    recipient_email / recipient_name override who the digest is emailed to and greeted as
+    (defaults: the EMAIL_USER inbox, as for the CLI and Streamlit UI).
     """
     start_time = datetime.now()
     logger.info("=" * 60)
@@ -235,7 +238,8 @@ def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, fie
         logger.info("\n[5/5] Dispatching styled email dashboard to your inbox...")
         
         email_user_target = os.getenv("EMAIL_USER", "")
-        email_result = send_digest_email(dashboard_content=dashboard_content, field=field)
+        email_result = send_digest_email(dashboard_content=dashboard_content, field=field,
+                                         recipient_email=recipient_email, recipient_name=recipient_name)
         results["email"] = email_result
         
         if email_result and email_result.get("success"):
@@ -245,7 +249,7 @@ def run_daily_pipeline(hours: int = DEFAULT_LOOKBACK_HOURS, top_n: int = 10, fie
             # Only real generated digests are logged; the notice would skew the variety history.
             if generated:
                 repo.log_generated_digest(
-                    user_email=email_user_target,
+                    user_email=recipient_email or email_user_target,
                     target_field=field,
                     full_markdown_content=dashboard_content,
                     user_id=user_id,

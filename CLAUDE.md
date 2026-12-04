@@ -20,6 +20,9 @@ uv run python check_db.py                                  # Connectivity / sche
 uv run python main.py [hours] [top_n]                      # Full pipeline from CLI (hours default 168; field fixed to "AI/ML Engineer")
 uv run streamlit run app_interface.py                      # UI on http://localhost:8501
 uv run python -m app.runner                                # Only the NewsAPI ingestion step
+uv run uvicorn app.api.main:app --reload --port 8000       # Web app backend (FastAPI)
+cd frontend && npm install && npm run dev                  # Web app frontend on :5173 (proxies /api → :8000)
+cd frontend && npm run build && npm run lint               # Type-check (tsc -b), production build, oxlint
 ```
 
 There is no test suite, linter or formatter. `test_*.py` and `verify_*.py` in the repo root are gitignored scratch scripts that hit live APIs, not unit tests.
@@ -47,6 +50,16 @@ The live pipeline is `app/daily_runner.py::run_daily_pipeline(hours=168, top_n, 
 5. **Generate**: `app/agent/digest_agent.py::DigestAgent` (`gemini-3.5-flash`, temperature 0.2, `max_output_tokens=2048`) writes the dashboard. The prompt requires a fixed markdown structure (title + ITEM 1/2/3). When digests exist in `generated_digest_logs`, an extra clause asking for variety is appended to the news context.
 6. **Record upskill**: `parse_upskill_item()` in `daily_runner.py` reads the ITEM 1 section and extracts `Target Skill/Tool`, `Actionable Steps` and the quoted `Suggested Resource` phrase into `tutorial_resources`. If no skill line is found (for example Gemini's error notice), nothing is written. `create_tutorial_resource` skips skills already stored (keyed on an md5 of the lowercased name).
 7. **Email and log**: `app/services/process_email.py::send_digest_email` renders HTML via `EmailAgent` / `CareerDashboardResponse.to_html()` (newspaper-style template; `EmailAgent` makes its own Gemini call for the greeting) and sends via `smtp.gmail.com:587`. Only after a successful send of a *generated* digest is it written to `generated_digest_logs`.
+
+### Web app (`frontend/` + `app/api/main.py`)
+
+- **Frontend:** React 19 + Vite + TypeScript (strict: `verbatimModuleSyntax` → use `import type`; unused locals are errors). Supabase JS client in `src/lib/supabase.ts` uses **PKCE with `detectSessionInUrl: false`**: `pages/AuthCallback.tsx` exchanges `?code=` itself, guarded by a ref because StrictMode runs effects twice and a code can only be exchanged once. Don't turn on `detectSessionInUrl` without removing the manual exchange.
+- **Routing** (`App.tsx`): `RequireAuth` (session) → `RequireNoProfile` (`/onboarding`, first login only) or `RequireProfile` → `AppShell` (aurora + sidebar) for `/dashboard`, `/profile`. Profile data goes straight to Supabase via `hooks/useProfile.ts` (React Query), relying on the RLS own-row policies from migrations 001/003. Only pipeline runs go through FastAPI.
+- **Design system** lives in `src/styles/globals.css` (CSS variables: `--bg-base #0D0F1A`, violet `#7C3AED`, amber for highlights only, rose for alerts/errors only; **no green, no cyan, no pure black #000 colours**; Syne headings / Inter body). Motion presets in `src/lib/motion.ts` (page fade+rise 0.4s, card stagger 0.08s, tap scale 0.97). `HeroMesh` (three.js) is lazy-loaded so it stays in its own chunk; keep it that way.
+- **Backend auth:** this Supabase project signs user JWTs with **ES256**, so `verify_supabase_token` validates against the JWKS at `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (cached 10 min, refetched on unknown `kid`), checking audience `authenticated` and issuer `{SUPABASE_URL}/auth/v1`. `SUPABASE_JWT_SECRET` is only used for HS256 tokens and is empty here. The algorithm is pinned per token to an allow-list; never accept `none` or let the header choose freely.
+- **`POST /api/run-digest`** loads the caller's profile (404 if none, 409 if `is_active` is false) and runs `run_daily_pipeline(user_id=sub, field=career_role, recipient_email=digest_email, recipient_name=<Google name>)` in a worker thread, returning 202 immediately. A process-wide lock allows **one run at a time** (409 otherwise), because every run clears and rebuilds the shared ChromaDB store. The lock is per process, so with several uvicorn workers that guarantee breaks; a real queue is needed before scaling out.
+- `send_digest_email` / `run_daily_pipeline` take optional `recipient_email` / `recipient_name`; when omitted (CLI, Streamlit) the digest goes to `EMAIL_USER` as before.
+- **Not built yet:** nothing triggers runs at a user's `schedule_time` (it is stored and displayed only); "Recent Digests" is a placeholder; "Delete Account" deletes the `user_profiles` row and signs out, but the `auth.users` record remains (deleting it needs the service-role key server-side); the Settings nav item is a placeholder.
 
 ### No fabricated content
 
@@ -84,6 +97,8 @@ app/
   services/process_email.py       # EmailAgent + HTML template + SMTP send
   runner.py                       # NewsAPI ingestion, DEFAULT_LOOKBACK_HOURS
   daily_runner.py                 # run_daily_pipeline, NO_FRESH_ITEMS, parse_upskill_item
+  api/main.py                     # FastAPI: JWT auth, /api/run-digest, /api/me/profile, /api/health
+frontend/                         # React + Vite web app (see 'Web app' above)
 docker/docker-compose.yml
 app_interface.py  main.py  check_db.py  .env.example
 ```

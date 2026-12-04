@@ -166,13 +166,16 @@ class EmailAgent:
 
 
 
-def send_digest_email(dashboard_content: str, field: str = "AI/ML Engineer") -> dict:
+def send_digest_email(dashboard_content: str, field: str = "AI/ML Engineer",
+                      recipient_email: str | None = None, recipient_name: str | None = None) -> dict:
     """
     Takes the structured markdown dashboard, formats it to premium HTML cards,
-    and dispatches it to your configured inbox.
+    and dispatches it via the EMAIL_USER Gmail account.
+    recipient_email defaults to EMAIL_USER itself (CLI / Streamlit behaviour); the web API
+    passes the signed-in user's digest_email and name instead.
     """
     user_profile = {
-        "name": "Syed Aafreen"
+        "name": recipient_name or "Syed Aafreen"
     }
     
     agent = EmailAgent(user_profile=user_profile)
@@ -188,7 +191,7 @@ def send_digest_email(dashboard_content: str, field: str = "AI/ML Engineer") -> 
     if sender_password:
         sender_password = sender_password.strip().strip("'").strip('"')
         
-    recipient_email = sender_email
+    recipient_email = (recipient_email or "").strip() or sender_email
     
     # Log validation metrics immediately to debug trace console if missing
     if not sender_email or not sender_password:
