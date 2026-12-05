@@ -10,9 +10,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   } = await supabase.auth.getSession()
   if (!session) throw new Error('You are signed out. Please sign in again.')
 
+  const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
   let response: Response
   try {
-    response = await fetch(path, {
+    response = await fetch(`${base}${path}`, {
       ...init,
       headers: {
         ...init.headers,
